@@ -13,6 +13,26 @@ type Props = {
   onClose: () => void;
 };
 
+function getImageFileName(type: string) {
+  const extensions: Record<string, string> = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/bmp": "bmp",
+  };
+
+  const extension = extensions[type];
+
+  if (!extension) {
+    throw new Error(
+      `Unsupported image format: ${type || "unknown"}.`,
+    );
+  }
+
+  return `kixclicks-photo-strip.${extension}`;
+}
+
 export function PrintDialog({ imageUrl, onClose }: Props) {
   const [copiesText, setCopiesText] = useState("1");
   const [shareFile, setShareFile] = useState<File | null>(null);
@@ -23,7 +43,6 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
   const leftPageRef = useRef(false);
   const parsed = validatePrintCopies(copiesText);
 
-  // Pass the original image without changing its pixel data.
   useEffect(() => {
     let active = true;
 
@@ -40,11 +59,17 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
         }
 
         const originalBlob = await response.blob();
+        const mimeType = originalBlob.type
+          .split(";")[0]
+          .trim()
+          .toLowerCase();
+
+        const fileName = getImageFileName(mimeType);
 
         const file = new File(
           [originalBlob],
-          "kixclicks-photo-strip.png",
-          { type: originalBlob.type || "image/png" },
+          fileName,
+          { type: mimeType },
         );
 
         if (active) {
@@ -72,7 +97,6 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
     };
   }, [imageUrl]);
 
-  // Preserve return-from-share-sheet behavior.
   useEffect(() => {
     function markAway() {
       leftPageRef.current = true;
@@ -188,12 +212,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
             onClick={() =>
               parsed.ok &&
               setCopiesText(
-                String(
-                  Math.max(
-                    MIN_COPIES,
-                    parsed.copies - 1,
-                  ),
-                ),
+                String(Math.max(MIN_COPIES, parsed.copies - 1)),
               )
             }
             disabled={busy}
@@ -217,12 +236,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
             onClick={() =>
               parsed.ok &&
               setCopiesText(
-                String(
-                  Math.min(
-                    MAX_COPIES,
-                    parsed.copies + 1,
-                  ),
-                ),
+                String(Math.min(MAX_COPIES, parsed.copies + 1)),
               )
             }
             disabled={busy}
