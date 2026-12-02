@@ -13,8 +13,8 @@ type Props = {
   onClose: () => void;
 };
 
-// Converts the image to lighter grayscale.
-// No custom dithering or black-and-white thresholding.
+// Creates a lighter grayscale print image.
+// No custom dithering or added dot patterns.
 async function createPrintImage(sourceBlob: Blob): Promise<Blob> {
   const objectUrl = URL.createObjectURL(sourceBlob);
 
@@ -51,10 +51,12 @@ async function createPrintImage(sourceBlob: Blob): Promise<Blob> {
 
     const pixels = imageData.data;
 
-    // Initial light-print adjustments.
-    const brightness = 12;
-    const contrast = 0.85;
-    const gamma = 0.85;
+    // Overall brightness and contrast.
+    const contrast = 0.88;
+    const brightness = 10;
+
+    // Stronger adjustment for dark areas.
+    const shadowLift = 65;
 
     for (let i = 0; i < pixels.length; i += 4) {
       const red = pixels[i];
@@ -66,15 +68,16 @@ async function createPrintImage(sourceBlob: Blob): Promise<Blob> {
         0.587 * green +
         0.114 * blue;
 
-      // Soften contrast and brighten the image.
+      // Gentle overall brightness and contrast adjustment.
       gray = (gray - 128) * contrast + 128 + brightness;
-
       gray = Math.max(0, Math.min(255, gray));
 
-      // Lift darker and middle tones to reveal facial details.
-      gray = 255 * Math.pow(gray / 255, gamma);
+      // Lift dark areas more than light areas.
+      const normalized = gray / 255;
+      const lift =
+        shadowLift * Math.pow(1 - normalized, 2);
 
-      gray = Math.max(0, Math.min(255, gray));
+      gray = Math.min(255, gray + lift);
 
       pixels[i] = gray;
       pixels[i + 1] = gray;
@@ -118,7 +121,8 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
 
   const parsed = validatePrintCopies(copiesText);
 
-  // Prepare the print image without changing the original preview.
+  // Prepare a separate print image.
+  // The original photo preview remains unchanged.
   useEffect(() => {
     let active = true;
 
@@ -135,6 +139,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
         }
 
         const originalBlob = await response.blob();
+
         const processedBlob =
           await createPrintImage(originalBlob);
 
