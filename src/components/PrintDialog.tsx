@@ -3,7 +3,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { MAX_COPIES, MIN_COPIES } from "@/lib/copies";
-import { preparePrintRaster } from "@/lib/compose-strip";
 import {
   sharePrintAdapter,
   validatePrintCopies,
@@ -38,24 +37,13 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
 
       try {
         const response = await fetch(imageUrl);
-        if (!response.ok) {
-          throw new Error("Photo strip could not be loaded.");
-        }
+        if (!response.ok) throw new Error("Photo strip could not be loaded.");
 
-        const sourceBlob = await response.blob();
-
-        const raster = await preparePrintRaster(sourceBlob, {
-          maxWidth: Number.MAX_SAFE_INTEGER,
-          grayscale: true,
-        });
-
+        const blob = await response.blob();
         const file = new File(
-          [raster.blob],
+          [blob],
           "kixclicks-photo-strip.png",
-          {
-            type: "image/png",
-            lastModified: Date.now(),
-          },
+          { type: blob.type || "image/png" },
         );
 
         if (active) setShareFile(file);
@@ -107,10 +95,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
       window.removeEventListener("focus", recoverAfterReturn);
       window.removeEventListener("pagehide", markAway);
       window.removeEventListener("pageshow", recoverAfterReturn);
-      document.removeEventListener(
-        "visibilitychange",
-        handleVisibilityChange,
-      );
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, []);
 
