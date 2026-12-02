@@ -1,219 +1,333 @@
 
-import { MAX_COPIES, MIN_COPIES, parseCopies } from "./copies";
+"use client";
 
-export type PrintMethod = "browser" | "share";
+import { useEffect, useRef, useState } from "react";
+import { MAX_COPIES, MIN_COPIES } from "@/lib/copies";
+import {
+  sharePrintAdapter,
+  validatePrintCopies,
+} from "@/lib/print";
 
-export type PrinterStatus = {
-  method: PrintMethod;
-  label: string;
-  available: boolean;
-  detail: string;
-};
-
-export type PaperPreset =
-  | "fit"
-  | "photo"
-  | "letter"
-  | "thermal-54"
-  | "thermal-80";
-
-export type PrintJob = {
+type Props = {
   imageUrl: string;
-  copies: number;
-  paperWidthMm: number;
-  grayscale: boolean;
-  paperPreset?: PaperPreset;
-  shareFile?: File;
+  onClose: () => void;
 };
 
-export const PAPER_PRESETS: {
-  id: PaperPreset;
-  label: string;
-  widthMm: number;
-}[] = [
-  { id: "fit", label: "Fit page", widthMm: 0 },
-  { id: "photo", label: "4×6 in", widthMm: 102 },
-  { id: "letter", label: "Letter", widthMm: 216 },
-  { id: "thermal-54", label: "54 mm", widthMm: 54 },
-  { id: "thermal-80", label: "80 mm", widthMm: 80 },
-];
+const PRINT_MAX_WIDTH = 451;
 
-function pageRule(preset: PaperPreset) {
-  if (preset === "photo") return "@page { size: 4in 6in; margin: 5mm; }";
-  if (preset === "letter") return "@page { size: letter portrait; margin: 12mm; }";
-  if (preset === "thermal-54") return "@page { size: 54mm auto; margin: 2mm; }";
-  if (preset === "thermal-80") return "@page { size: 80mm auto; margin: 3mm; }";
-  return "@page { size: auto; margin: 10mm; }";
-}
-
-async function asPrintableSrc(imageUrl: string) {
-  if (imageUrl.startsWith("data:")) return imageUrl;
+async function preparePrintImage(imageUrl: string): Promise<File> {
   const response = await fetch(imageUrl);
-  if (!response.ok) throw new Error("The print image could not be read.");
-  const blob = await response.blob();
-  return await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("The print image could not be prepared."));
-    reader.readAsDataURL(blob);
-  });
-}
 
-export interface PrinterAdapter {
-  id: PrintMethod;
-  inspect(): Promise<PrinterStatus>;
-  print(job: PrintJob): Promise<{ submitted: boolean; message: string }>;
-}
-
-export function validatePrintCopies(value: string | number) {
-  const copies = parseCopies(value);
-  if (copies === null) {
-    return {
-      ok: false as const,
-      error: `Enter a whole number from ${MIN_COPIES} to ${MAX_COPIES}.`,
-    };
+  if (!response.ok) {
+    throw new Error("Photo strip could not be loaded.");
   }
-  return { ok: true as const, copies };
-}
 
-async function openPrintFrame() {
-  const frame = document.createElement("iframe");
-  frame.setAttribute("aria-hidden", "true");
-  frame.setAttribute("title", "KixClicks print preview");
-  frame.style.position = "fixed";
-  frame.style.left = "0";
-  frame.style.top = "0";
-  frame.style.width = "800px";
-  frame.style.height = "1200px";
-  frame.style.opacity = "0";
-  frame.style.pointerEvents = "none";
-  frame.style.border = "0";
-  frame.style.zIndex = "-1";
+  const originalBlob = await response.blob();
+  const objectUrl = URL.createObjectURL(originalBlob);
 
-  document.body.appendChild(frame);
-  await new Promise<void>((resolve) => setTimeout(resolve, 50));
+  try {
+    const image = new Image();
 
-  const doc = frame.contentDocument;
-  if (!doc?.documentElement) {
-    frame.remove();
-    throw new Error("The print frame could not be created.");
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () =>
+        reject(new Error("Could not read the original photo strip."));
+      image.src = objectUrl;
+    });
+
+    const scale = Math.min(
+      1,
+      PRINT_MAX_WIDTH / image.naturalWidth,
+    );
+
+    const width = Math.round(image.naturalWidth * scale);
+    const height = Math.round(image.naturalHeight * scale);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+
+    const context = canvas.getContext("2d");
+
+    if (!context) {
+      throw new Error("Could not prepare the print image.");
+    }
+
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+
+    context.drawImage(image, 0, 0, width, height);
+
+    const printBlob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("Could not create the print image."));
+      }, "image/png");
+    });
+
+    return new File(
+      [printBlob],
+      "kixclicks-photo-strip.png",
+      { type: "image/png" },
+    );
+  } finally {
+    URL.revokeObjectURL(objectUrl);
   }
-  if (!doc.head) doc.documentElement.appendChild(doc.createElement("head"));
-  if (!doc.body) doc.documentElement.appendChild(doc.createElement("body"));
-  return { frame, doc };
 }
 
-function loadPrintImage(image: HTMLImageElement, src: string) {
-  return new Promise<void>((resolve, reject) => {
-    const succeed = () => {
-      if (image.naturalWidth > 0) resolve();
-    };
-    image.addEventListener("load", succeed, { once: true });
-    image.addEventListener("error", () => reject(new Error("The print preview image failed to load.")), { once: true });
-    image.src = src;
-    if (image.complete && image.naturalWidth > 0) resolve();
-  });
-}
+export function PrintDialog({ imageUrl, onClose }: Props) {
+  const [copiesText, setCopiesText] = useState("1");
+  const [shareFile, setShareFile] = useState<File | null>(null);
+  const [preparing, setPreparing] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
 
-export const browserPrintAdapter: PrinterAdapter = {
-  id: "browser",
-  async inspect() {
-    return {
-      method: "browser",
-      label: "Browser / system printer",
-      available: typeof window !== "undefined" && typeof window.print === "function",
-      detail: "Opens your system print dialog.",
+  const leftPageRef = useRef(false);
+  const parsed = validatePrintCopies(copiesText);
+
+  useEffect(() => {
+    let active = true;
+
+    async function prepareImage() {
+      setPreparing(true);
+      setShareFile(null);
+      setMessage("");
+
+      try {
+        const file = await preparePrintImage(imageUrl);
+
+        if (active) {
+          setShareFile(file);
+        }
+      } catch (error) {
+        if (active) {
+          setMessage(
+            error instanceof Error
+              ? error.message
+              : "Could not prepare photo strip.",
+          );
+        }
+      } finally {
+        if (active) {
+          setPreparing(false);
+        }
+      }
+    }
+
+    prepareImage();
+
+    return () => {
+      active = false;
     };
-  },
-  async print(job) {
-    const copies = validatePrintCopies(job.copies);
-    if (!copies.ok) return { submitted: false, message: copies.error };
+  }, [imageUrl]);
+
+  useEffect(() => {
+    function markAway() {
+      leftPageRef.current = true;
+    }
+
+    function recoverAfterReturn() {
+      if (!leftPageRef.current) return;
+
+      leftPageRef.current = false;
+      setBusy(false);
+      window.location.reload();
+    }
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === "hidden") {
+        markAway();
+      } else {
+        recoverAfterReturn();
+      }
+    }
+
+    window.addEventListener("blur", markAway);
+    window.addEventListener("focus", recoverAfterReturn);
+    window.addEventListener("pagehide", markAway);
+    window.addEventListener("pageshow", recoverAfterReturn);
+
+    document.addEventListener(
+      "visibilitychange",
+      handleVisibilityChange,
+    );
+
+    return () => {
+      window.removeEventListener("blur", markAway);
+      window.removeEventListener("focus", recoverAfterReturn);
+      window.removeEventListener("pagehide", markAway);
+      window.removeEventListener("pageshow", recoverAfterReturn);
+
+      document.removeEventListener(
+        "visibilitychange",
+        handleVisibilityChange,
+      );
+    };
+  }, []);
+
+  async function onPrint() {
+    if (!shareFile || busy || !parsed.ok) return;
+
+    setBusy(true);
+    setMessage("");
 
     try {
-      const src = await asPrintableSrc(job.imageUrl);
-      const { frame, doc } = await openPrintFrame();
+      const result = await sharePrintAdapter.print({
+        imageUrl,
+        shareFile,
+        copies: parsed.copies,
+        paperWidthMm: 80,
+        grayscale: false,
+        paperPreset: "thermal-80",
+      });
 
-      doc.title = "KixClicks print";
-      const style = doc.createElement("style");
-      style.textContent = `${pageRule(job.paperPreset ?? "fit")} html,body{margin:0;padding:0;background:#fff}.print-copy{page-break-after:always;display:flex;justify-content:center}img{max-width:100%;max-height:calc(100vh - 16mm);object-fit:contain;display:block}`;
-      doc.head.appendChild(style);
-
-      const images: HTMLImageElement[] = [];
-      for (let i = 0; i < copies.copies; i++) {
-        const wrap = doc.createElement("div");
-        wrap.className = "print-copy";
-        const img = doc.createElement("img");
-        img.alt = "KixClicks photo strip";
-        wrap.appendChild(img);
-        doc.body.appendChild(wrap);
-        images.push(img);
-      }
-
-      await Promise.all(images.map((img) => loadPrintImage(img, src)));
-      frame.contentWindow?.focus();
-      frame.contentWindow?.print();
-
-      return {
-        submitted: true,
-        message: `Print dialog opened for ${copies.copies} cop${copies.copies === 1 ? "y" : "ies"}.`,
-      };
+      setMessage(result.message);
     } catch (error) {
-      return {
-        submitted: false,
-        message: error instanceof Error ? error.message : "Printing failed.",
-      };
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Printing failed.",
+      );
+    } finally {
+      setBusy(false);
     }
-  },
-};
+  }
 
-export const sharePrintAdapter: PrinterAdapter = {
-  id: "share",
-  async inspect() {
-    const available = typeof navigator !== "undefined" && typeof navigator.share === "function";
-    return {
-      method: "share",
-      label: "iPad / BR RawPrinter",
-      available,
-      detail: available
-        ? "Shares the prepared photo strip. Choose BR RawPrinter from the Share Sheet."
-        : "File sharing is not available in this browser.",
-    };
-  },
-  async print(job) {
-    if (typeof navigator === "undefined" || typeof navigator.share !== "function") {
-      return { submitted: false, message: "Sharing is not supported in this browser." };
-    }
-    if (!job.shareFile) {
-      return { submitted: false, message: "The photo strip is still preparing. Please wait." };
-    }
-    try {
-      if (typeof navigator.canShare === "function" && !navigator.canShare({ files: [job.shareFile] })) {
-        return { submitted: false, message: "This browser cannot share the prepared image file." };
-      }
-      await navigator.share({ files: [job.shareFile] });
-      return {
-        submitted: true,
-        message: "Photo strip shared. Select BR RawPrinter and confirm printing in the app.",
-      };
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") {
-        return { submitted: false, message: "Sharing was cancelled." };
-      }
-      return {
-        submitted: false,
-        message: error instanceof Error ? error.message : "Could not share the photo strip.",
-      };
-    }
-  },
-};
+  return (
+    <div
+      className="export-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="print-dialog-title"
+      onClick={onClose}
+    >
+      <div
+        className="export-modal-card print-dialog-card"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <p
+          id="print-dialog-title"
+          className="export-modal-title"
+        >
+          Print photo strip
+        </p>
 
-export async function inspectPrinters(): Promise<PrinterStatus[]> {
-  return Promise.all([
-    browserPrintAdapter.inspect(),
-    sharePrintAdapter.inspect(),
-  ]);
-}
+        <p className="export-modal-hint">
+          Preview your original photo before sending it.
+        </p>
 
-export function adapterFor(method: PrintMethod): PrinterAdapter {
-  return method === "share" ? sharePrintAdapter : browserPrintAdapter;
+        <img
+          src={imageUrl}
+          alt="Original photo strip preview"
+          className="export-modal-image"
+        />
+
+        <label
+          className="control-label spaced"
+          htmlFor="copies"
+        >
+          Copies
+        </label>
+
+        <div className="copy-stepper">
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() =>
+              parsed.ok &&
+              setCopiesText(
+                String(
+                  Math.max(MIN_COPIES, parsed.copies - 1),
+                ),
+              )
+            }
+            disabled={busy}
+          >
+            -
+          </button>
+
+          <input
+            id="copies"
+            inputMode="numeric"
+            value={copiesText}
+            onChange={(event) =>
+              setCopiesText(event.target.value)
+            }
+            aria-invalid={!parsed.ok}
+          />
+
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() =>
+              parsed.ok &&
+              setCopiesText(
+                String(
+                  Math.min(MAX_COPIES, parsed.copies + 1),
+                ),
+              )
+            }
+            disabled={busy}
+          >
+            +
+          </button>
+        </div>
+
+        <p className="soft-note">
+          {parsed.ok
+            ? `${parsed.copies} cop${
+                parsed.copies === 1 ? "y" : "ies"
+              } selected. Set the same number in BR RawPrinter.`
+            : parsed.error}
+        </p>
+
+        <p className="soft-note">
+          Select 80 mm paper in BR RawPrinter.
+        </p>
+
+        {preparing && (
+          <p className="soft-note" role="status">
+            Preparing print-ready photo...
+          </p>
+        )}
+
+        {message && (
+          <p className="soft-note" role="status">
+            {message}
+          </p>
+        )}
+
+        <div className="export-modal-actions">
+          <button
+            type="button"
+            className="primary-button full"
+            onClick={onPrint}
+            disabled={
+              busy ||
+              preparing ||
+              !shareFile ||
+              !parsed.ok
+            }
+          >
+            {preparing
+              ? "Preparing..."
+              : busy
+                ? "Opening..."
+                : "PRINT"}
+          </button>
+
+          <button
+            type="button"
+            className="secondary-button full"
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
