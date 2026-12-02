@@ -13,6 +13,71 @@ type Props = {
   onClose: () => void;
 };
 
+const PRINT_MAX_WIDTH = 451;
+
+async function preparePrintImage(imageUrl: string): Promise<File> {
+  const response = await fetch(imageUrl);
+
+  if (!response.ok) {
+    throw new Error("Photo strip could not be loaded.");
+  }
+
+  const originalBlob = await response.blob();
+  const objectUrl = URL.createObjectURL(originalBlob);
+
+  try {
+    const image = new Image();
+
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () =>
+        reject(new Error("Could not read the original photo strip."));
+      image.src = objectUrl;
+    });
+
+    const scale = Math.min(
+      1,
+      PRINT_MAX_WIDTH / image.naturalWidth,
+    );
+
+    const width = Math.round(image.naturalWidth * scale);
+    const height = Math.round(image.naturalHeight * scale);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+
+    const context = canvas.getContext("2d");
+
+    if (!context) {
+      throw new Error("Could not prepare the print image.");
+    }
+
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+
+    context.drawImage(image, 0, 0, width, height);
+
+    const printBlob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error("Could not create the print image."));
+      }, "image/png");
+    });
+
+    return new File(
+      [printBlob],
+      "kixclicks-photo-strip.png",
+      { type: "image/png" },
+    );
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export function PrintDialog({ imageUrl, onClose }: Props) {
   const [copiesText, setCopiesText] = useState("1");
   const [shareFile, setShareFile] = useState<File | null>(null);
@@ -23,7 +88,6 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
   const leftPageRef = useRef(false);
   const parsed = validatePrintCopies(copiesText);
 
-  // Pass the original image without changing its pixel data.
   useEffect(() => {
     let active = true;
 
@@ -33,19 +97,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
       setMessage("");
 
       try {
-        const response = await fetch(imageUrl);
-
-        if (!response.ok) {
-          throw new Error("Photo strip could not be loaded.");
-        }
-
-        const originalBlob = await response.blob();
-
-        const file = new File(
-          [originalBlob],
-          "kixclicks-photo-strip.png",
-          { type: originalBlob.type || "image/png" },
-        );
+        const file = await preparePrintImage(imageUrl);
 
         if (active) {
           setShareFile(file);
@@ -72,7 +124,6 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
     };
   }, [imageUrl]);
 
-  // Preserve return-from-share-sheet behavior.
   useEffect(() => {
     function markAway() {
       leftPageRef.current = true;
@@ -189,10 +240,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
               parsed.ok &&
               setCopiesText(
                 String(
-                  Math.max(
-                    MIN_COPIES,
-                    parsed.copies - 1,
-                  ),
+                  Math.max(MIN_COPIES, parsed.copies - 1),
                 ),
               )
             }
@@ -218,10 +266,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
               parsed.ok &&
               setCopiesText(
                 String(
-                  Math.min(
-                    MAX_COPIES,
-                    parsed.copies + 1,
-                  ),
+                  Math.min(MAX_COPIES, parsed.copies + 1),
                 ),
               )
             }
@@ -245,7 +290,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
 
         {preparing && (
           <p className="soft-note" role="status">
-            Preparing original photo...
+            Preparing print-ready photo...
           </p>
         )}
 
