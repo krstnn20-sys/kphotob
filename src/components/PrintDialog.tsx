@@ -13,9 +13,112 @@ type Props = {
   onClose: () => void;
 };
 
+const BRIGHTNESS = 12;
+const CONTRAST = 0.88;
+const SHADOW_LIFT = 48;
+const GAMMA = 0.78;
+
+function pixelNoise(x: number, y: number): number {
+  let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  n ^= n >>> 16;
+  return (n >>> 0) / 4294967295 * 255;
+}
+
+async function createPrintImage(sourceBlob: Blob): Promise<Blob> {
+  const objectUrl = URL.createObjectURL(sourceBlob);
+
+  try {
+    const image = new Image();
+    image.src = objectUrl;
+    await image.decode();
+
+    // Keep the original image dimensions.
+    const width = image.naturalWidth;
+    const height = image.naturalHeight;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+
+    const context = canvas.getContext("2d", {
+      willReadFrequently: true,
+    });
+
+    if (!context) {
+      throw new Error("Could not prepare print image.");
+    }
+
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+    context.drawImage(image, 0, 0, width, height);
+
+    const imageData = context.getImageData(0, 0, width, height);
+    const pixels = imageData.data;
+
+    // First pass: improve grayscale tones.
+    const gray = new Float32Array(width * height);
+
+    for (let i = 0; i < width * height; i++) {
+      const index = i * 4;
+      const alpha = pixels[index + 3] / 255;
+
+      const r = pixels[index] * alpha + 255 * (1 - alpha);
+      const g = pixels[index + 1] * alpha + 255 * (1 - alpha);
+      const b = pixels[index + 2] * alpha + 255 * (1 - alpha);
+
+      let value = 0.299 * r + 0.587 * g + 0.114 * b;
+
+      value = (value - 128) * CONTRAST + 128 + BRIGHTNESS;
+
+      const normalized = Math.max(0, Math.min(255, value)) / 255;
+
+      value += SHADOW_LIFT * Math.pow(1 - normalized, 2);
+      value = 255 * Math.pow(
+        Math.max(0, Math.min(255, value)) / 255,
+        GAMMA,
+      );
+
+      gray[i] = Math.max(0, Math.min(255, value));
+    }
+
+    // Second pass: create a fine, irregular black-and-white texture.
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const index = i * 4;
+
+        const value = gray[i];
+        const threshold = pixelNoise(x, y);
+        const output = value > threshold ? 255 : 0;
+
+        pixels[index] = output;
+        pixels[index + 1] = output;
+        pixels[index + 2] = output;
+        pixels[index + 3] = 255;
+      }
+    }
+
+    context.putImageData(imageData, 0, 0);
+
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error("Could not export print image."));
+        },
+        "image/png",
+      );
+    });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export function PrintDialog({ imageUrl, onClose }: Props) {
   const [copiesText, setCopiesText] = useState("1");
   const [shareFile, setShareFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -23,13 +126,14 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
   const leftPageRef = useRef(false);
   const parsed = validatePrintCopies(copiesText);
 
-  // Restore the original PNG without resizing or pixel processing.
   useEffect(() => {
     let active = true;
+    let generatedUrl: string | null = null;
 
     async function prepareImage() {
       setPreparing(true);
       setShareFile(null);
+      setPreviewUrl(null);
       setMessage("");
 
       try {
@@ -40,15 +144,21 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
         }
 
         const originalBlob = await response.blob();
+        const processedBlob = await createPrintImage(originalBlob);
 
         const file = new File(
-          [originalBlob],
+          [processedBlob],
           "kixclicks-photo-strip.png",
-          { type: originalBlob.type || "image/png" },
+          { type: "image/png" },
         );
+
+        generatedUrl = URL.createObjectURL(processedBlob);
 
         if (active) {
           setShareFile(file);
+          setPreviewUrl(generatedUrl);
+        } else {
+          URL.revokeObjectURL(generatedUrl);
         }
       } catch (error) {
         if (active) {
@@ -59,9 +169,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
           );
         }
       } finally {
-        if (active) {
-          setPreparing(false);
-        }
+        if (active) setPreparing(false);
       }
     }
 
@@ -69,10 +177,10 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
 
     return () => {
       active = false;
+      if (generatedUrl) URL.revokeObjectURL(generatedUrl);
     };
   }, [imageUrl]);
 
-  // Preserve return-from-share-sheet behavior.
   useEffect(() => {
     function markAway() {
       leftPageRef.current = true;
@@ -80,7 +188,6 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
 
     function recoverAfterReturn() {
       if (!leftPageRef.current) return;
-
       leftPageRef.current = false;
       setBusy(false);
       window.location.reload();
@@ -98,22 +205,14 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
     window.addEventListener("focus", recoverAfterReturn);
     window.addEventListener("pagehide", markAway);
     window.addEventListener("pageshow", recoverAfterReturn);
-
-    document.addEventListener(
-      "visibilitychange",
-      handleVisibilityChange,
-    );
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       window.removeEventListener("blur", markAway);
       window.removeEventListener("focus", recoverAfterReturn);
       window.removeEventListener("pagehide", markAway);
       window.removeEventListener("pageshow", recoverAfterReturn);
-
-      document.removeEventListener(
-        "visibilitychange",
-        handleVisibilityChange,
-      );
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, []);
 
@@ -136,9 +235,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
       setMessage(result.message);
     } catch (error) {
       setMessage(
-        error instanceof Error
-          ? error.message
-          : "Printing failed.",
+        error instanceof Error ? error.message : "Printing failed.",
       );
     } finally {
       setBusy(false);
@@ -157,27 +254,29 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
         className="export-modal-card print-dialog-card"
         onClick={(event) => event.stopPropagation()}
       >
-        <p
-          id="print-dialog-title"
-          className="export-modal-title"
-        >
+        <p id="print-dialog-title" className="export-modal-title">
           Print photo strip
         </p>
 
         <p className="export-modal-hint">
-          Preview your photo before sending it.
+          Preview your enhanced print before sending it.
         </p>
 
-        <img
-          src={imageUrl}
-          alt="Original photo strip preview"
-          className="export-modal-image"
-        />
+        {previewUrl ? (
+          <img
+            src={previewUrl}
+            alt="Enhanced thermal print preview"
+            className="export-modal-image"
+          />
+        ) : (
+          <img
+            src={imageUrl}
+            alt="Original photo preview"
+            className="export-modal-image"
+          />
+        )}
 
-        <label
-          className="control-label spaced"
-          htmlFor="copies"
-        >
+        <label className="control-label spaced" htmlFor="copies">
           Copies
         </label>
 
@@ -187,9 +286,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
             className="secondary-button"
             onClick={() =>
               parsed.ok &&
-              setCopiesText(
-                String(Math.max(MIN_COPIES, parsed.copies - 1)),
-              )
+              setCopiesText(String(Math.max(MIN_COPIES, parsed.copies - 1)))
             }
             disabled={busy}
           >
@@ -200,9 +297,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
             id="copies"
             inputMode="numeric"
             value={copiesText}
-            onChange={(event) =>
-              setCopiesText(event.target.value)
-            }
+            onChange={(event) => setCopiesText(event.target.value)}
             aria-invalid={!parsed.ok}
           />
 
@@ -211,9 +306,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
             className="secondary-button"
             onClick={() =>
               parsed.ok &&
-              setCopiesText(
-                String(Math.min(MAX_COPIES, parsed.copies + 1)),
-              )
+              setCopiesText(String(Math.min(MAX_COPIES, parsed.copies + 1)))
             }
             disabled={busy}
           >
@@ -223,19 +316,17 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
 
         <p className="soft-note">
           {parsed.ok
-            ? `${parsed.copies} cop${
-                parsed.copies === 1 ? "y" : "ies"
-              } selected. Set the same number in BR RawPrinter.`
+            ? `${parsed.copies} cop${parsed.copies === 1 ? "y" : "ies"} selected. Set the same number in BR RawPrinter.`
             : parsed.error}
         </p>
 
         <p className="soft-note">
-          Select 80 mm paper in BR RawPrinter.
+          Select 80 mm paper and Normal filter in BR RawPrinter.
         </p>
 
         {preparing && (
           <p className="soft-note" role="status">
-            Preparing photo...
+            Preparing enhanced photo...
           </p>
         )}
 
@@ -252,11 +343,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
             onClick={onPrint}
             disabled={busy || preparing || !shareFile || !parsed.ok}
           >
-            {preparing
-              ? "Preparing..."
-              : busy
-                ? "Opening..."
-                : "PRINT"}
+            {preparing ? "Preparing..." : busy ? "Opening..." : "PRINT"}
           </button>
 
           <button
