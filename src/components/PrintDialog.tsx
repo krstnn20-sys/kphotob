@@ -13,8 +13,15 @@ type Props = {
   onClose: () => void;
 };
 
-// Creates a lighter grayscale print image.
-// No custom dithering or added dot patterns.
+// Target width for a typical 80mm, 203 DPI thermal printer.
+const PRINT_WIDTH = 576;
+
+// Photo tone adjustments.
+const BRIGHTNESS = 22;
+const CONTRAST = 0.82;
+const SHADOW_LIFT = 55;
+const GAMMA = 0.78;
+
 async function createPrintImage(sourceBlob: Blob): Promise<Blob> {
   const objectUrl = URL.createObjectURL(sourceBlob);
 
@@ -28,9 +35,19 @@ async function createPrintImage(sourceBlob: Blob): Promise<Blob> {
         reject(new Error("Could not load photo strip."));
     });
 
+    // Resize to the intended thermal print width first.
+    const width = PRINT_WIDTH;
+    const height = Math.max(
+      1,
+      Math.round(
+        image.naturalHeight *
+        (width / image.naturalWidth),
+      ),
+    );
+
     const canvas = document.createElement("canvas");
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
+    canvas.width = width;
+    canvas.height = height;
 
     const context = canvas.getContext("2d", {
       willReadFrequently: true,
@@ -40,51 +57,141 @@ async function createPrintImage(sourceBlob: Blob): Promise<Blob> {
       throw new Error("Could not prepare print image.");
     }
 
-    context.drawImage(image, 0, 0);
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+    context.drawImage(image, 0, 0, width, height);
 
     const imageData = context.getImageData(
       0,
       0,
-      canvas.width,
-      canvas.height,
+      width,
+      height,
     );
 
     const pixels = imageData.data;
+    const gray = new Float32Array(width * height);
 
-    // Overall brightness and contrast.
-    const contrast = 0.88;
-    const brightness = 10;
+    // Step 1: Convert to grayscale and lift dark tones.
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const index = (y * width + x) * 4;
 
-    // Stronger adjustment for dark areas.
-    const shadowLift = 65;
+        const red = pixels[index];
+        const green = pixels[index + 1];
+        const blue = pixels[index + 2];
+        const alpha = pixels[index + 3] / 255;
 
-    for (let i = 0; i < pixels.length; i += 4) {
-      const red = pixels[i];
-      const green = pixels[i + 1];
-      const blue = pixels[i + 2];
+        // Blend transparency against white.
+        const r = red * alpha + 255 * (1 - alpha);
+        const g = green * alpha + 255 * (1 - alpha);
+        const b = blue * alpha + 255 * (1 - alpha);
 
-      let gray =
-        0.299 * red +
-        0.587 * green +
-        0.114 * blue;
+        let value =
+          0.299 * r +
+          0.587 * g +
+          0.114 * b;
 
-      // Gentle overall brightness and contrast adjustment.
-      gray = (gray - 128) * contrast + 128 + brightness;
-      gray = Math.max(0, Math.min(255, gray));
+        // Soften overall contrast.
+        value =
+          (value - 128) * CONTRAST +
+          128 +
+          BRIGHTNESS;
 
-      // Lift dark areas more than light areas.
-      const normalized = gray / 255;
-      const lift =
-        shadowLift * Math.pow(1 - normalized, 2);
+        value = Math.max(0, Math.min(255, value));
 
-      gray = Math.min(255, gray + lift);
+        // Lift shadows without excessively brightening highlights.
+        const normalized = value / 255;
+        const shadow =
+          SHADOW_LIFT *
+          Math.pow(1 - normalized, 2);
 
-      pixels[i] = gray;
-      pixels[i + 1] = gray;
-      pixels[i + 2] = gray;
-      pixels[i + 3] = 255;
+        value = Math.min(255, value + shadow);
+
+        // Lift darker and middle tones.
+        value =
+          255 * Math.pow(value / 255, GAMMA);
+
+        gray[y * width + x] =
+          Math.max(0, Math.min(255, value));
+      }
     }
 
+    // Step 2: Floyd-Steinberg error diffusion.
+    // Serpentine scanning reduces directional artifacts.
+    const output = new Uint8ClampedArray(
+      width * height * 4,
+    );
+
+    const threshold = 128;
+
+    for (let y = 0; y < height; y++) {
+      const leftToRight = y % 2 === 0;
+
+      const start = leftToRight ? 0 : width - 1;
+      const end = leftToRight ? width : -1;
+      const step = leftToRight ? 1 : -1;
+
+      for (
+        let x = start;
+        x !== end;
+        x += step
+      ) {
+        const index = y * width + x;
+
+        const oldValue = Math.max(
+          0,
+          Math.min(255, gray[index]),
+        );
+
+        // 0 = black, 255 = white.
+        const newValue =
+          oldValue < threshold ? 0 : 255;
+
+        const error = oldValue - newValue;
+
+        gray[index] = newValue;
+
+        const forwardX = x + step;
+        const backX = x - step;
+
+        // 7/16 to the next pixel in the current row.
+        if (forwardX >= 0 && forwardX < width) {
+          gray[y * width + forwardX] +=
+            error * (7 / 16);
+        }
+
+        if (y + 1 < height) {
+          // 3/16 to the lower backward pixel.
+          if (backX >= 0 && backX < width) {
+            gray[(y + 1) * width + backX] +=
+              error * (3 / 16);
+          }
+
+          // 5/16 to the pixel directly below.
+          gray[(y + 1) * width + x] +=
+            error * (5 / 16);
+
+          // 1/16 to the lower forward pixel.
+          if (forwardX >= 0 && forwardX < width) {
+            gray[(y + 1) * width + forwardX] +=
+              error * (1 / 16);
+          }
+        }
+      }
+    }
+
+    // Step 3: Create the final monochrome PNG.
+    for (let i = 0; i < gray.length; i++) {
+      const value = gray[i] < 128 ? 0 : 255;
+      const index = i * 4;
+
+      output[index] = value;
+      output[index + 1] = value;
+      output[index + 2] = value;
+      output[index + 3] = 255;
+    }
+
+    imageData.data.set(output);
     context.putImageData(imageData, 0, 0);
 
     const processedBlob = await new Promise<Blob>(
@@ -113,22 +220,24 @@ async function createPrintImage(sourceBlob: Blob): Promise<Blob> {
 export function PrintDialog({ imageUrl, onClose }: Props) {
   const [copiesText, setCopiesText] = useState("1");
   const [shareFile, setShareFile] = useState<File | null>(null);
+  const [printPreviewUrl, setPrintPreviewUrl] =
+    useState<string | null>(null);
   const [preparing, setPreparing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   const leftPageRef = useRef(false);
-
   const parsed = validatePrintCopies(copiesText);
 
-  // Prepare a separate print image.
-  // The original photo preview remains unchanged.
+  // Prepare the actual print image and its preview.
   useEffect(() => {
     let active = true;
+    let generatedPreviewUrl: string | null = null;
 
     async function prepareImage() {
       setPreparing(true);
       setShareFile(null);
+      setPrintPreviewUrl(null);
       setMessage("");
 
       try {
@@ -149,15 +258,21 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
           { type: "image/png" },
         );
 
+        generatedPreviewUrl =
+          URL.createObjectURL(processedBlob);
+
         if (active) {
           setShareFile(file);
+          setPrintPreviewUrl(generatedPreviewUrl);
+        } else {
+          URL.revokeObjectURL(generatedPreviewUrl);
         }
       } catch (error) {
         if (active) {
           setMessage(
             error instanceof Error
               ? error.message
-              : "Could not prepare photo strip. Please try again.",
+              : "Could not prepare photo strip.",
           );
         }
       } finally {
@@ -171,6 +286,10 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
 
     return () => {
       active = false;
+
+      if (generatedPreviewUrl) {
+        URL.revokeObjectURL(generatedPreviewUrl);
+      }
     };
   }, [imageUrl]);
 
@@ -267,14 +386,28 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
         </p>
 
         <p className="export-modal-hint">
-          Send your photo strip to BR RawPrinter to print.
+          Preview your print-ready photo before sending it.
         </p>
 
-        <img
-          src={imageUrl}
-          alt="Print preview"
-          className="export-modal-image"
-        />
+        {printPreviewUrl ? (
+          <>
+            <p className="soft-note">
+              Actual thermal print preview
+            </p>
+
+            <img
+              src={printPreviewUrl}
+              alt="Processed thermal print preview"
+              className="export-modal-image"
+            />
+          </>
+        ) : (
+          <img
+            src={imageUrl}
+            alt="Original photo preview"
+            className="export-modal-image"
+          />
+        )}
 
         <label
           className="control-label spaced"
