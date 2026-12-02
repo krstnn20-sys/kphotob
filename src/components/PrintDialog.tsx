@@ -13,58 +13,6 @@ type Props = {
   onClose: () => void;
 };
 
-async function resizeForThermalPrinter(
-  blob: Blob,
-  maxWidth = 451,
-): Promise<Blob> {
-  const objectUrl = URL.createObjectURL(blob);
-
-  try {
-    const image = new Image();
-
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () =>
-        reject(new Error("Could not load photo strip."));
-      image.src = objectUrl;
-    });
-
-    const scale = Math.min(1, maxWidth / image.naturalWidth);
-    const width = Math.max(1, Math.round(image.naturalWidth * scale));
-    const height = Math.max(1, Math.round(image.naturalHeight * scale));
-
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-
-    const context = canvas.getContext("2d");
-
-    if (!context) {
-      throw new Error("Could not prepare print image.");
-    }
-
-    context.fillStyle = "#FFFFFF";
-    context.fillRect(0, 0, width, height);
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "high";
-    context.drawImage(image, 0, 0, width, height);
-
-    const resizedBlob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) => {
-          if (result) resolve(result);
-          else reject(new Error("Could not resize photo strip."));
-        },
-        "image/png",
-      );
-    });
-
-    return resizedBlob;
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
 export function PrintDialog({ imageUrl, onClose }: Props) {
   const [copiesText, setCopiesText] = useState("1");
   const [shareFile, setShareFile] = useState<File | null>(null);
@@ -75,6 +23,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
   const leftPageRef = useRef(false);
   const parsed = validatePrintCopies(copiesText);
 
+  // Pass the original image without changing its pixel data.
   useEffect(() => {
     let active = true;
 
@@ -91,15 +40,11 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
         }
 
         const originalBlob = await response.blob();
-        const resizedBlob = await resizeForThermalPrinter(
-          originalBlob,
-          451,
-        );
 
         const file = new File(
-          [resizedBlob],
+          [originalBlob],
           "kixclicks-photo-strip.png",
-          { type: "image/png" },
+          { type: originalBlob.type || "image/png" },
         );
 
         if (active) {
@@ -127,6 +72,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
     };
   }, [imageUrl]);
 
+  // Preserve return-from-share-sheet behavior.
   useEffect(() => {
     function markAway() {
       leftPageRef.current = true;
@@ -243,7 +189,10 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
               parsed.ok &&
               setCopiesText(
                 String(
-                  Math.max(MIN_COPIES, parsed.copies - 1),
+                  Math.max(
+                    MIN_COPIES,
+                    parsed.copies - 1,
+                  ),
                 ),
               )
             }
@@ -269,7 +218,10 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
               parsed.ok &&
               setCopiesText(
                 String(
-                  Math.min(MAX_COPIES, parsed.copies + 1),
+                  Math.min(
+                    MAX_COPIES,
+                    parsed.copies + 1,
+                  ),
                 ),
               )
             }
@@ -293,7 +245,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
 
         {preparing && (
           <p className="soft-note" role="status">
-            Preparing resized photo...
+            Preparing original photo...
           </p>
         )}
 
