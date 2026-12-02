@@ -23,7 +23,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
   const leftPageRef = useRef(false);
   const parsed = validatePrintCopies(copiesText);
 
-  // Pass the original image without changing its pixel data.
+  // Use the original image without resizing, cropping, or conversion.
   useEffect(() => {
     let active = true;
 
