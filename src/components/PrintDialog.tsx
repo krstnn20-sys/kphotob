@@ -13,24 +13,56 @@ type Props = {
   onClose: () => void;
 };
 
-function getImageFileName(type: string) {
-  const extensions: Record<string, string> = {
-    "image/png": "png",
-    "image/jpeg": "jpg",
-    "image/webp": "webp",
-    "image/gif": "gif",
-    "image/bmp": "bmp",
-  };
+async function resizeForThermalPrinter(
+  blob: Blob,
+  maxWidth = 451,
+): Promise<Blob> {
+  const objectUrl = URL.createObjectURL(blob);
 
-  const extension = extensions[type];
+  try {
+    const image = new Image();
 
-  if (!extension) {
-    throw new Error(
-      `Unsupported image format: ${type || "unknown"}.`,
-    );
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () =>
+        reject(new Error("Could not load photo strip."));
+      image.src = objectUrl;
+    });
+
+    const scale = Math.min(1, maxWidth / image.naturalWidth);
+    const width = Math.max(1, Math.round(image.naturalWidth * scale));
+    const height = Math.max(1, Math.round(image.naturalHeight * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+
+    const context = canvas.getContext("2d");
+
+    if (!context) {
+      throw new Error("Could not prepare print image.");
+    }
+
+    context.fillStyle = "#FFFFFF";
+    context.fillRect(0, 0, width, height);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, 0, 0, width, height);
+
+    const resizedBlob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (result) => {
+          if (result) resolve(result);
+          else reject(new Error("Could not resize photo strip."));
+        },
+        "image/png",
+      );
+    });
+
+    return resizedBlob;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
   }
-
-  return `kixclicks-photo-strip.${extension}`;
 }
 
 export function PrintDialog({ imageUrl, onClose }: Props) {
@@ -59,17 +91,15 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
         }
 
         const originalBlob = await response.blob();
-        const mimeType = originalBlob.type
-          .split(";")[0]
-          .trim()
-          .toLowerCase();
-
-        const fileName = getImageFileName(mimeType);
+        const resizedBlob = await resizeForThermalPrinter(
+          originalBlob,
+          451,
+        );
 
         const file = new File(
-          [originalBlob],
-          fileName,
-          { type: mimeType },
+          [resizedBlob],
+          "kixclicks-photo-strip.png",
+          { type: "image/png" },
         );
 
         if (active) {
@@ -212,7 +242,9 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
             onClick={() =>
               parsed.ok &&
               setCopiesText(
-                String(Math.max(MIN_COPIES, parsed.copies - 1)),
+                String(
+                  Math.max(MIN_COPIES, parsed.copies - 1),
+                ),
               )
             }
             disabled={busy}
@@ -236,7 +268,9 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
             onClick={() =>
               parsed.ok &&
               setCopiesText(
-                String(Math.min(MAX_COPIES, parsed.copies + 1)),
+                String(
+                  Math.min(MAX_COPIES, parsed.copies + 1),
+                ),
               )
             }
             disabled={busy}
@@ -259,7 +293,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
 
         {preparing && (
           <p className="soft-note" role="status">
-            Preparing original photo...
+            Preparing resized photo...
           </p>
         )}
 
