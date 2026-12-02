@@ -13,27 +13,19 @@ type Props = {
   onClose: () => void;
 };
 
-// Custom ordered-dither matrix.
-// Converts grayscale values into a controlled black-dot pattern.
-const BAYER_MATRIX = [
-  [0, 8, 2, 10],
-  [12, 4, 14, 6],
-  [3, 11, 1, 9],
-  [15, 7, 13, 5],
-];
-
+// Converts the image to lighter grayscale.
+// No custom dithering or black-and-white thresholding.
 async function createPrintImage(sourceBlob: Blob): Promise<Blob> {
-  const imageUrl = URL.createObjectURL(sourceBlob);
+  const objectUrl = URL.createObjectURL(sourceBlob);
 
   try {
     const image = new Image();
-    image.src = imageUrl;
+    image.src = objectUrl;
 
     await new Promise<void>((resolve, reject) => {
       image.onload = () => resolve();
-      image.onerror = () => reject(
-        new Error("Could not load photo strip."),
-      );
+      image.onerror = () =>
+        reject(new Error("Could not load photo strip."));
     });
 
     const canvas = document.createElement("canvas");
@@ -59,64 +51,59 @@ async function createPrintImage(sourceBlob: Blob): Promise<Blob> {
 
     const pixels = imageData.data;
 
-    // Brightness and contrast adjustments.
-    // These are starting values and may need calibration.
-    const brightness = 14;
-    const contrast = 0.88;
+    // Initial light-print adjustments.
+    const brightness = 12;
+    const contrast = 0.85;
+    const gamma = 0.85;
 
-    for (let y = 0; y < canvas.height; y++) {
-      for (let x = 0; x < canvas.width; x++) {
-        const index = (y * canvas.width + x) * 4;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const red = pixels[i];
+      const green = pixels[i + 1];
+      const blue = pixels[i + 2];
 
-        const red = pixels[index];
-        const green = pixels[index + 1];
-        const blue = pixels[index + 2];
+      let gray =
+        0.299 * red +
+        0.587 * green +
+        0.114 * blue;
 
-        // Perceived grayscale brightness.
-        let gray =
-          0.299 * red +
-          0.587 * green +
-          0.114 * blue;
+      // Soften contrast and brighten the image.
+      gray = (gray - 128) * contrast + 128 + brightness;
 
-        // Slightly brighten and soften contrast.
-        gray = (gray - 128) * contrast + 128 + brightness;
-        gray = Math.max(0, Math.min(255, gray));
+      gray = Math.max(0, Math.min(255, gray));
 
-        // Ordered dithering.
-        const matrixValue =
-          BAYER_MATRIX[y % 4][x % 4];
+      // Lift darker and middle tones to reveal facial details.
+      gray = 255 * Math.pow(gray / 255, gamma);
 
-        const threshold =
-          ((matrixValue + 0.5) / 16) * 255;
+      gray = Math.max(0, Math.min(255, gray));
 
-        const output = gray < threshold ? 0 : 255;
-
-        pixels[index] = output;
-        pixels[index + 1] = output;
-        pixels[index + 2] = output;
-        pixels[index + 3] = 255;
-      }
+      pixels[i] = gray;
+      pixels[i + 1] = gray;
+      pixels[i + 2] = gray;
+      pixels[i + 3] = 255;
     }
 
     context.putImageData(imageData, 0, 0);
 
     const processedBlob = await new Promise<Blob>(
       (resolve, reject) => {
-        canvas.toBlob((blob) => {
-          if (blob) {
-            resolve(blob);
-          } else {
-            reject(
-              new Error("Could not export print image."),
-            );
-          }
-        }, "image/png");
+        canvas.toBlob(
+          (blob) => {
+            if (blob) {
+              resolve(blob);
+            } else {
+              reject(
+                new Error("Could not export print image."),
+              );
+            }
+          },
+          "image/png",
+        );
       },
     );
 
     return processedBlob;
   } finally {
-    URL.revokeObjectURL(imageUrl);
+    URL.revokeObjectURL(objectUrl);
   }
 }
 
@@ -128,16 +115,10 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
   const [message, setMessage] = useState("");
 
   const leftPageRef = useRef(false);
-  const onCloseRef = useRef(onClose);
-
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
 
   const parsed = validatePrintCopies(copiesText);
 
-  // Prepare a separate print-ready image.
-  // The original preview remains unchanged.
+  // Prepare the print image without changing the original preview.
   useEffect(() => {
     let active = true;
 
@@ -154,7 +135,6 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
         }
 
         const originalBlob = await response.blob();
-
         const processedBlob =
           await createPrintImage(originalBlob);
 
@@ -189,7 +169,7 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
     };
   }, [imageUrl]);
 
-  // Preserve the original return-from-share-sheet behavior.
+  // Preserve return-from-share-sheet behavior.
   useEffect(() => {
     function markAway() {
       leftPageRef.current = true;
