@@ -288,8 +288,8 @@ if (logoContext) {
     const maxLogoHeight = 190;
 
     const scale = Math.min(
-      maxLogoWidth / sourceWidth,
-      maxLogoHeight / sourceHeight,
+      (width * 0.90) / sourceWidth,
+260 / sourceHeight,
     );
 
     const drawWidth = sourceWidth * scale;
@@ -302,7 +302,7 @@ if (logoContext) {
       sourceWidth,
       sourceHeight,
       (width - drawWidth) / 2,
-      height - drawHeight - 20,
+      height - drawHeight - 30,
       drawWidth,
       drawHeight,
     );
