@@ -105,7 +105,7 @@ export async function composePhotoStrip(
       ? (width - pad * 2 - gap * (columns - 1)) / columns
       : width - pad * 2;
 
-  const footerHeight = 230;
+  const footerHeight = 400;
 
   const fixedHeight =
     input.layout === "horizontal"
