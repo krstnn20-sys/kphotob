@@ -1,7 +1,7 @@
 
 import { datedStripFileName } from "./strip-file-name";
 
-export type ComposeLayout = "four" | "three" | "double" | "grid" | "single" | "horizontal";
+export type ComposeLayout = "four" | "three" | "double" | "grid" | "single";
 export type ComposeFilter = "original" | "mono" | "sepia" | "warm" | "vintage";
 export type ComposeTheme = { color: string; paper: string; ink: string };
 export type ComposeSticker = { mark: string; x: number; y: number };
@@ -180,19 +180,20 @@ export async function composePhotoStrip(input: ComposeStripInput): Promise<Compo
   }
 
   // Draw the actual transparent Kix Clicks logo at the bottom.
-  const maxLogoWidth = Math.min(190, width * 0.35);
-  const maxLogoHeight = 100;
-  const logoScale = Math.min(
-    maxLogoWidth / logo.width,
-    maxLogoHeight / logo.height,
-  );
+  const maxLogoWidth = width * 0.55;
+const maxLogoHeight = 120;
 
-  const logoWidth = logo.width * logoScale;
-  const logoHeight = logo.height * logoScale;
-  const logoX = (width - logoWidth) / 2;
-  const logoY = height - logoHeight - 18;
+const logoScale = Math.min(
+  maxLogoWidth / logo.width,
+  maxLogoHeight / logo.height,
+);
 
-  context.drawImage(logo, logoX, logoY, logoWidth, logoHeight);
+const logoWidth = logo.width * logoScale;
+const logoHeight = logo.height * logoScale;
+const logoX = (width - logoWidth) / 2;
+const logoY = height - logoHeight - 20;
+
+context.drawImage(logo, logoX, logoY, logoWidth, logoHeight);
 
   // Existing stickers remain supported.
   for (const sticker of input.stickers ?? []) {
