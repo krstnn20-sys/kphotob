@@ -12,7 +12,7 @@ import {
 const POSE_BREAK_MS = 5000;
 const FLASH_MS = 280;
 const SETUP_TIMER_SECONDS = 60;
-const EDIT_TIMER_SECONDS = 180;
+const EDIT_TIMER_SECONDS = 80;
 
 function formatStageClock(seconds: number) {
   const mins = Math.floor(seconds / 60);
@@ -47,7 +47,7 @@ type Sticker = { id: number; mark: string; x: number; y: number };
 const DEFAULT_LAYOUT: LayoutId = "four";
 const DEFAULT_THEME: ThemeId = "blossom";
 const DEFAULT_FILTER: Filter = "original";
-const DEFAULT_CAPTION = "good vibes only";
+const DEFAULT_CAPTION = "";
 const DEFAULT_COUNTDOWN = 3;
 
 function BrandFlower({ className }: { className?: string }) {
