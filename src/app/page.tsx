@@ -317,7 +317,10 @@ useEffect(() => {
             layout: restoredLayout.id,
             theme: restoredTheme,
             filter: saved.filter as Filter,
-            caption: saved.caption,
+            caption:
+  saved.caption?.trim().toLowerCase() === "good vibes only"
+    ? ""
+    : saved.caption ?? "",
             showDate: saved.showDate,
             stickers: saved.stickers,
             format: "png",
