@@ -1,10 +1,33 @@
 
+
 import { datedStripFileName } from "./strip-file-name";
 
-export type ComposeLayout = "four" | "three" | "double" | "grid" | "single";
-export type ComposeFilter = "original" | "mono" | "sepia" | "warm" | "vintage";
-export type ComposeTheme = { color: string; paper: string; ink: string };
-export type ComposeSticker = { mark: string; x: number; y: number };
+export type ComposeLayout =
+  | "four"
+  | "three"
+  | "double"
+  | "grid"
+  | "single"
+  | "horizontal";
+
+export type ComposeFilter =
+  | "original"
+  | "mono"
+  | "sepia"
+  | "warm"
+  | "vintage";
+
+export type ComposeTheme = {
+  color: string;
+  paper: string;
+  ink: string;
+};
+
+export type ComposeSticker = {
+  mark: string;
+  x: number;
+  y: number;
+};
 
 export const filterCss: Record<ComposeFilter, string> = {
   original: "none",
@@ -34,26 +57,46 @@ export type ComposedStrip = {
   fileName: string;
 };
 
-const LOGO_PATH = "/50A4167C-8821-4CED-A607-277C95CC676D.png";
+const LOGO_PATH =
+  "/50A4167C-8821-4CED-A607-277C95CC676D.png";
 
 function loadImage(src: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image();
+
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("An image could not be loaded for export."));
+    image.onerror = () =>
+      reject(new Error("An image could not be loaded for export."));
+
     image.src = src;
   });
 }
 
-export async function composePhotoStrip(input: ComposeStripInput): Promise<ComposedStrip> {
+export async function composePhotoStrip(
+  input: ComposeStripInput,
+): Promise<ComposedStrip> {
   const format = input.format ?? "png";
   const items = input.photos.length || input.needed;
-  const width = input.layout === "horizontal" ? 1600 : input.layout === "grid" ? 1200 : 800;
+
+  const width =
+    input.layout === "horizontal"
+      ? 1600
+      : input.layout === "grid"
+        ? 1200
+        : 800;
+
   const pad = 58;
   const gap = input.layout === "grid" ? 29 : 18;
+
   const isGrid = input.layout === "grid";
   const isHorizontal = input.layout === "horizontal";
-  const columns = isGrid ? 2 : isHorizontal ? Math.min(items, 4) : 1;
+
+  const columns = isGrid
+    ? 2
+    : isHorizontal
+      ? Math.min(items, 4)
+      : 1;
+
   const rows = Math.ceil(items / columns);
 
   const photoWidth = isGrid
@@ -63,20 +106,33 @@ export async function composePhotoStrip(input: ComposeStripInput): Promise<Compo
       : width - pad * 2;
 
   const footerHeight = 160;
-  const fixedHeight = input.layout === "horizontal" ? 620 : input.layout === "grid" ? 1200 : 1320;
+
+  const fixedHeight =
+    input.layout === "horizontal"
+      ? 620
+      : input.layout === "grid"
+        ? 1200
+        : 1320;
 
   const photoHeight =
     input.layout === "four" || input.layout === "three"
       ? photoWidth * 0.838
       : input.layout === "single"
         ? photoWidth
-        : isGrid
-          ? (fixedHeight - pad * 2 - gap * (rows - 1) - footerHeight) / rows
-          : (fixedHeight - pad * 2 - gap * (rows - 1) - footerHeight) / rows;
+        : (fixedHeight -
+            pad * 2 -
+            gap * (rows - 1) -
+            footerHeight) /
+          rows;
 
   const height =
-    input.layout === "four" || input.layout === "three" || input.layout === "single"
-      ? pad * 2 + photoHeight * rows + gap * (rows - 1) + footerHeight
+    input.layout === "four" ||
+    input.layout === "three" ||
+    input.layout === "single"
+      ? pad * 2 +
+        photoHeight * rows +
+        gap * (rows - 1) +
+        footerHeight
       : fixedHeight;
 
   const canvas = document.createElement("canvas");
@@ -84,23 +140,37 @@ export async function composePhotoStrip(input: ComposeStripInput): Promise<Compo
   canvas.height = height;
 
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("This browser could not create the photo strip canvas.");
+
+  if (!context) {
+    throw new Error(
+      "This browser could not create the photo strip canvas.",
+    );
+  }
 
   // Load the transparent Kix Clicks logo.
   const logo = await loadImage(LOGO_PATH);
 
+  // Background and frame.
   context.fillStyle = input.theme.paper;
   context.fillRect(0, 0, width, height);
 
   const frameWidth = 20;
   context.strokeStyle = input.theme.color;
   context.lineWidth = frameWidth;
-  context.strokeRect(frameWidth / 2, frameWidth / 2, width - frameWidth, height - frameWidth);
+
+  context.strokeRect(
+    frameWidth / 2,
+    frameWidth / 2,
+    width - frameWidth,
+    height - frameWidth,
+  );
 
   // Draw photos.
   for (let i = 0; i < items; i++) {
     const x = pad + (i % columns) * (photoWidth + gap);
-    const y = pad + Math.floor(i / columns) * (photoHeight + gap);
+    const y =
+      pad + Math.floor(i / columns) * (photoHeight + gap);
+
     const src = input.photos[i] ?? "";
 
     context.save();
@@ -108,6 +178,7 @@ export async function composePhotoStrip(input: ComposeStripInput): Promise<Compo
 
     if (src) {
       const image = await loadImage(src);
+
       const sourceRatio = image.width / image.height;
       const targetRatio = photoWidth / photoHeight;
 
@@ -145,13 +216,20 @@ export async function composePhotoStrip(input: ComposeStripInput): Promise<Compo
     context.textAlign = "left";
     context.textBaseline = "alphabetic";
     context.font = "bold 18px sans-serif";
-    context.fillText(String(i + 1).padStart(2, "0"), x + 16, y + 28);
+
+    context.fillText(
+      String(i + 1).padStart(2, "0"),
+      x + 16,
+      y + 28,
+    );
+
     context.restore();
   }
 
   // Small automatic date at the top.
   if (input.showDate) {
     const now = new Date();
+
     const dateText = [
       String(now.getDate()).padStart(2, "0"),
       String(now.getMonth() + 1).padStart(2, "0"),
@@ -169,7 +247,11 @@ export async function composePhotoStrip(input: ComposeStripInput): Promise<Compo
 
   // Keep custom captions, but remove the old default caption.
   const caption = input.caption.trim();
-  if (caption && caption.toLowerCase() !== "good vibes only") {
+
+  if (
+    caption &&
+    caption.toLowerCase() !== "good vibes only"
+  ) {
     context.save();
     context.fillStyle = input.theme.ink;
     context.textAlign = "center";
@@ -181,19 +263,26 @@ export async function composePhotoStrip(input: ComposeStripInput): Promise<Compo
 
   // Draw the actual transparent Kix Clicks logo at the bottom.
   const maxLogoWidth = width * 0.55;
-const maxLogoHeight = 120;
+  const maxLogoHeight = 120;
 
-const logoScale = Math.min(
-  maxLogoWidth / logo.width,
-  maxLogoHeight / logo.height,
-);
+  const logoScale = Math.min(
+    maxLogoWidth / logo.width,
+    maxLogoHeight / logo.height,
+  );
 
-const logoWidth = logo.width * logoScale;
-const logoHeight = logo.height * logoScale;
-const logoX = (width - logoWidth) / 2;
-const logoY = height - logoHeight - 20;
+  const logoWidth = logo.width * logoScale;
+  const logoHeight = logo.height * logoScale;
 
-context.drawImage(logo, logoX, logoY, logoWidth, logoHeight);
+  const logoX = (width - logoWidth) / 2;
+  const logoY = height - logoHeight - 20;
+
+  context.drawImage(
+    logo,
+    logoX,
+    logoY,
+    logoWidth,
+    logoHeight,
+  );
 
   // Existing stickers remain supported.
   for (const sticker of input.stickers ?? []) {
@@ -202,21 +291,32 @@ context.drawImage(logo, logoX, logoY, logoWidth, logoHeight);
     context.textAlign = "center";
     context.textBaseline = "middle";
     context.font = `${Math.round(width * 0.045)}px Georgia, serif`;
+
     context.fillText(
       sticker.mark,
       (sticker.x / 100) * width,
       (sticker.y / 100) * height,
     );
+
     context.restore();
   }
 
-  const mimeType = format === "png" ? "image/png" : "image/jpeg";
+  const mimeType =
+    format === "png" ? "image/png" : "image/jpeg";
 
   const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, mimeType, format === "jpeg" ? 0.92 : undefined),
+    canvas.toBlob(
+      resolve,
+      mimeType,
+      format === "jpeg" ? 0.92 : undefined,
+    ),
   );
 
-  if (!blob) throw new Error("The photo strip could not be turned into an image file.");
+  if (!blob) {
+    throw new Error(
+      "The photo strip could not be turned into an image file.",
+    );
+  }
 
   return {
     blob,
@@ -229,11 +329,17 @@ context.drawImage(logo, logoX, logoY, logoWidth, logoHeight);
 
 export async function preparePrintRaster(
   source: Blob,
-  options: { maxWidth: number; grayscale?: boolean; brightness?: number; contrast?: number },
+  options: {
+    maxWidth: number;
+    grayscale?: boolean;
+    brightness?: number;
+    contrast?: number;
+  },
 ) {
   const objectUrl = URL.createObjectURL(source);
 
   let image: HTMLImageElement;
+
   try {
     image = await loadImage(objectUrl);
   } finally {
@@ -241,25 +347,49 @@ export async function preparePrintRaster(
   }
 
   const scale = Math.min(1, options.maxWidth / image.width);
-  const width = Math.max(1, Math.round(image.width * scale));
-  const height = Math.max(1, Math.round(image.height * scale));
+
+  const width = Math.max(
+    1,
+    Math.round(image.width * scale),
+  );
+
+  const height = Math.max(
+    1,
+    Math.round(image.height * scale),
+  );
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
 
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Print preview could not be prepared.");
+
+  if (!context) {
+    throw new Error("Print preview could not be prepared.");
+  }
 
   context.drawImage(image, 0, 0, width, height);
 
   const brightness = options.brightness ?? 0;
   const contrast = options.contrast ?? 0;
 
-  if (options.grayscale || brightness !== 0 || contrast !== 0) {
-    const frame = context.getImageData(0, 0, width, height);
+  if (
+    options.grayscale ||
+    brightness !== 0 ||
+    contrast !== 0
+  ) {
+    const frame = context.getImageData(
+      0,
+      0,
+      width,
+      height,
+    );
+
     const data = frame.data;
-    const contrastFactor = (259 * (contrast + 255)) / (255 * (259 - contrast));
+
+    const contrastFactor =
+      (259 * (contrast + 255)) /
+      (255 * (259 - contrast));
 
     for (let i = 0; i < data.length; i += 4) {
       let r = data[i];
@@ -267,13 +397,28 @@ export async function preparePrintRaster(
       let b = data[i + 2];
 
       if (options.grayscale) {
-        const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        const gray =
+          0.2126 * r +
+          0.7152 * g +
+          0.0722 * b;
+
         r = g = b = gray;
       }
 
-      r = contrastFactor * (r - 128) + 128 + brightness;
-      g = contrastFactor * (g - 128) + 128 + brightness;
-      b = contrastFactor * (b - 128) + 128 + brightness;
+      r =
+        contrastFactor * (r - 128) +
+        128 +
+        brightness;
+
+      g =
+        contrastFactor * (g - 128) +
+        128 +
+        brightness;
+
+      b =
+        contrastFactor * (b - 128) +
+        128 +
+        brightness;
 
       data[i] = Math.min(255, Math.max(0, r));
       data[i + 1] = Math.min(255, Math.max(0, g));
@@ -287,7 +432,9 @@ export async function preparePrintRaster(
     canvas.toBlob(resolve, "image/png"),
   );
 
-  if (!blob) throw new Error("Print raster could not be created.");
+  if (!blob) {
+    throw new Error("Print raster could not be created.");
+  }
 
   return { blob, width, height };
 }
