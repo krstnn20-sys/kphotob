@@ -268,93 +268,110 @@ export default function Home() {
   const selectedLayout = layouts.find((item) => item.id === layout) ?? layouts[0];
   const selectedTheme = themes.find((item) => item.id === theme) ?? themes[0];
   const needed = selectedLayout.count;
-  
-useEffect(() => {
-  let active = true;
 
-  async function restoreSession() {
-    try {
-      const saved = await loadBoothSession();
+  useEffect(() => {
+    let active = true;
 
-      if (!active) return;
+    async function restoreSession() {
+      try {
+        const saved = await loadBoothSession();
 
-      if (saved) {
-        setLayout(saved.layout as LayoutId);
-        setTheme(saved.theme as ThemeId);
-        setFilter(saved.filter as Filter);
-        setPhotos(saved.photos);
-        setCaption(
-  saved.caption?.trim().toLowerCase() === "good vibes only"
-    ? ""
-    : saved.caption ?? ""
-);
-        setShowDate(saved.showDate);
-        setCountdown(saved.countdown);
-        countdownRef.current = saved.countdown;
-        setMirrorCamera(saved.mirrorCamera);
-        setStickers(saved.stickers);
-        setRetakeIndex(saved.retakeIndex);
+        if (!active) return;
 
-        const restoredStage: Stage =
-          saved.stage === "capture"
-            ? saved.photos.length > 0
-              ? "edit"
-              : "setup"
-            : saved.stage;
+        if (saved) {
+          setLayout(saved.layout as LayoutId);
+          setTheme(saved.theme as ThemeId);
+          setFilter(saved.filter as Filter);
+          setPhotos(saved.photos);
+          setCaption(
+            saved.caption?.trim().toLowerCase() === "good vibes only"
+              ? ""
+              : saved.caption ?? ""
+          );
+          setShowDate(saved.showDate);
+          setCountdown(saved.countdown);
+          countdownRef.current = saved.countdown;
+          setMirrorCamera(saved.mirrorCamera);
+          setStickers(saved.stickers);
+          setRetakeIndex(saved.retakeIndex);
 
-        setStage(restoredStage);
+          const restoredStage: Stage =
+            saved.stage === "capture"
+              ? saved.photos.length > 0
+                ? "edit"
+                : "setup"
+              : saved.stage;
 
-        if (restoredStage === "result") {
-          const restoredLayout =
-            layouts.find((item) => item.id === saved.layout) ?? layouts[0];
+          setStage(restoredStage);
 
-          const restoredTheme =
-            themes.find((item) => item.id === saved.theme) ?? themes[0];
+          if (restoredStage === "result") {
+            const restoredLayout =
+              layouts.find((item) => item.id === saved.layout) ?? layouts[0];
 
-          const composed = await composePhotoStrip({
-            photos: saved.photos,
-            needed: restoredLayout.count,
-            layout: restoredLayout.id,
-            theme: restoredTheme,
-            filter: saved.filter as Filter,
-            caption:
-  saved.caption?.trim().toLowerCase() === "good vibes only"
-    ? ""
-    : saved.caption ?? "",
-            showDate: saved.showDate,
-            stickers: saved.stickers,
-            format: "png",
-          });
+            const restoredTheme =
+              themes.find((item) => item.id === saved.theme) ?? themes[0];
 
-          if (!active) return;
+            const composed = await composePhotoStrip({
+              photos: saved.photos,
+              needed: restoredLayout.count,
+              layout: restoredLayout.id,
+              theme: restoredTheme,
+              filter: saved.filter as Filter,
+              caption:
+                saved.caption?.trim().toLowerCase() === "good vibes only"
+                  ? ""
+                  : saved.caption ?? "",
+              showDate: saved.showDate,
+              stickers: saved.stickers,
+              format: "png",
+            });
 
-          stripBlobRef.current = composed.blob;
-          setStripFileName(composed.fileName);
-          setStripPreviewUrl(URL.createObjectURL(composed.blob));
+            if (!active) return;
+
+            stripBlobRef.current = composed.blob;
+            setStripFileName(composed.fileName);
+            setStripPreviewUrl(URL.createObjectURL(composed.blob));
+          }
         }
+      } catch (error) {
+        console.error("Could not restore Kix Clicks session:", error);
+      } finally {
+        if (active) setSessionReady(true);
       }
-    } catch (error) {
-      console.error("Could not restore Kix Clicks session:", error);
-    } finally {
-      if (active) setSessionReady(true);
     }
-  }
 
-  void restoreSession();
+    void restoreSession();
 
-  return () => {
-    active = false;
-  };
-}, []);
+    return () => {
+      active = false;
+    };
+  }, []);
 
-useEffect(() => {
-  if (!sessionReady) return;
+  useEffect(() => {
+    if (!sessionReady) return;
 
-  if (stage === "welcome") {
-    return;
-  }
+    if (stage === "welcome") {
+      return;
+    }
 
-  void saveBoothSession({
+    void saveBoothSession({
+      stage,
+      layout,
+      theme,
+      filter,
+      photos,
+      caption,
+      showDate,
+      countdown,
+      mirrorCamera,
+      stickers,
+      retakeIndex,
+      savedAt: Date.now(),
+    }).catch((error) => {
+      console.error("Could not save Kix Clicks session:", error);
+    });
+  }, [
+    sessionReady,
     stage,
     layout,
     theme,
@@ -366,33 +383,17 @@ useEffect(() => {
     mirrorCamera,
     stickers,
     retakeIndex,
-    savedAt: Date.now(),
-  }).catch((error) => {
-    console.error("Could not save Kix Clicks session:", error);
-  });
-}, [
-  sessionReady,
-  stage,
-  layout,
-  theme,
-  filter,
-  photos,
-  caption,
-  showDate,
-  countdown,
-  mirrorCamera,
-  stickers,
-  retakeIndex,
-]);
-
+  ]);
 
   useEffect(() => () => streamRef.current?.getTracks().forEach((track) => track.stop()), []);
   useEffect(() => () => { if (exportPreview) URL.revokeObjectURL(exportPreview.url); }, [exportPreview]);
   useEffect(() => () => { if (stripPreviewUrl) URL.revokeObjectURL(stripPreviewUrl); }, [stripPreviewUrl]);
+
   useEffect(() => {
     const timer = window.setInterval(() => setSampleIndex((current) => (current + 1) % sampleFormats.length), 4200);
     return () => window.clearInterval(timer);
   }, []);
+
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       setIsMobileSave(isMobileExportTarget());
@@ -433,17 +434,36 @@ useEffect(() => {
   }, [captureOverlay]);
 
   async function startCamera() {
-    setStage("capture"); setCameraError("");
-    if (!navigator.mediaDevices?.getUserMedia) { setCameraError("Camera access is not available in this browser. You can still use the editor with sample frames."); return; }
+    setStage("capture");
+    setCameraError("");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Camera access is not available in this browser. You can still use the editor with sample frames.");
+      return;
+    }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: "user",
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
       streamRef.current = stream;
-      if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
-    } catch { setCameraError("Camera permission was not granted. Check your browser settings, or continue with the sample editor."); }
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+    } catch {
+      setCameraError("Camera permission was not granted. Check your browser settings, or continue with the sample editor.");
+    }
   }
   startCameraRef.current = startCamera;
 
-  function stopCamera() { streamRef.current?.getTracks().forEach((track) => track.stop()); streamRef.current = null; }
+  function stopCamera() {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+  }
 
   async function capturePhoto(selectedIndex?: number) {
     if (isCapturingRef.current) return;
@@ -482,6 +502,7 @@ useEffect(() => {
 
     const timerSeconds = countdown;
     countdownRef.current = countdown;
+
     const captureFrame = () => {
       const video = videoRef.current;
       if (!video?.videoWidth) return "";
@@ -548,7 +569,10 @@ useEffect(() => {
     }
   }
 
-  function beginEditing() { stopCamera(); setStage("edit"); }
+  function beginEditing() {
+    stopCamera();
+    setStage("edit");
+  }
 
   function resetBoothSession() {
     isCapturingRef.current = false;
@@ -589,9 +613,23 @@ useEffect(() => {
     resetBoothSession();
     setStage("setup");
   }
-  async function toggleFullscreen() { if (document.fullscreenElement) await document.exitFullscreen(); else await cameraWrapRef.current?.requestFullscreen(); }
 
-  function addSticker(mark: string) { setStickers((current) => [...current, { id: Date.now(), mark, x: 50 + (current.length % 3) * 16, y: 22 + (current.length % 4) * 17 }]); }
+  async function toggleFullscreen() {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await cameraWrapRef.current?.requestFullscreen();
+  }
+
+  function addSticker(mark: string) {
+    setStickers((current) => [
+      ...current,
+      {
+        id: Date.now(),
+        mark,
+        x: 50 + (current.length % 3) * 16,
+        y: 22 + (current.length % 4) * 17,
+      },
+    ]);
+  }
 
   async function buildCurrentStrip(format: "png" | "jpeg") {
     return composePhotoStrip({
@@ -637,7 +675,11 @@ useEffect(() => {
     setDownloadStatus("");
     setExportError("");
     if (isMobileExportTarget()) {
-      pendingExportRef.current = { blob, fileName: stripFileName, mimeType: blob.type || "image/png" };
+      pendingExportRef.current = {
+        blob,
+        fileName: stripFileName,
+        mimeType: blob.type || "image/png",
+      };
       setExportPreview({ url: URL.createObjectURL(blob), fileName: stripFileName });
       return;
     }
@@ -686,10 +728,12 @@ useEffect(() => {
 
   const cameraBusy =
     isCapturing || flash || (captureOverlay !== null && captureOverlay !== "complete");
+
   const captureComplete =
     !cameraError &&
     !isCapturing &&
     (captureOverlay === "complete" || photos.length >= needed);
+
   const showCameraShutter =
     !cameraError && !cameraBusy && (photos.length < needed || retakeIndex !== null);
 
@@ -705,38 +749,441 @@ useEffect(() => {
     ));
   }
 
-  return <main className={`app-shell theme-${theme}`}>
- {printOpen && stripPreviewUrl && stripBlobRef.current && (
-  <PrintDialog
-    imageUrl={stripPreviewUrl}
-    imageBlob={stripBlobRef.current}
-    onClose={() => setPrintOpen(false)}
-  />
-)}
-    {exportPreview && <div className="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-modal-title" onClick={closeExportPreview}><div className="export-modal-card" onClick={(event) => event.stopPropagation()}><p id="export-modal-title" className="export-modal-title">Save to your gallery</p><p className="export-modal-hint">{isIosSave ? <>Tap <strong>Save to Gallery</strong> below. Your iPhone will open the share menu — choose <strong>Save to Photos</strong> or <strong>Add to Photos</strong>. That is how iOS lets websites save into your library.</> : <>Tap <strong>Save to Gallery</strong> below. Your phone will open a system menu — pick <strong>Photos</strong>, <strong>Gallery</strong>, or <strong>Save to device</strong> and allow access if asked.</>}</p><img src={exportPreview.url} alt="Your photo strip" className="export-modal-image" /><div className="export-modal-actions"><button type="button" className="primary-button full" onClick={saveMobileToGallery}>Save to Gallery</button><button type="button" className="secondary-button full" onClick={closeExportPreview}>Not now</button></div><p className="export-modal-alt">{isIosSave ? "Tip: you can also press and hold the image, then tap Save to Photos." : "If no menu appears, try Chrome and tap Save to Gallery again."}</p></div></div>}
-    <header className="topbar"><button className="wordmark" onClick={() => setStage("welcome")} aria-label="Return to welcome"><span className="wordmark-lockup"><span className="wordmark-kix">Kix<BrandFlower className="wordmark-flower" /></span><span className="wordmark-clicks">Clicks</span></span><small>PHOTOBOOTH</small></button><div className="step-info"><span className="step-label">{stage === "welcome" ? "01 / welcome" : stage === "setup" ? "02 / setup" : stage === "capture" ? "03 / capture" : stage === "result" ? "05 / save" : "04 / edit"}</span><span className="step-subtitle">created by dino alex</span>{(stage === "setup" || stage === "edit") && stageSecondsLeft !== null && <span className={`stage-timer-compact${stageSecondsLeft <= 15 ? " is-urgent" : ""}`}>{formatStageClock(stageSecondsLeft)}</span>}</div></header>
+  return (
+    <main className={`app-shell theme-${theme}`}>
+      {printOpen && stripPreviewUrl && stripBlobRef.current && (
+        <PrintDialog
+          imageUrl={stripPreviewUrl}
+          imageBlob={stripBlobRef.current}
+          onClose={() => setPrintOpen(false)}
+        />
+      )}
 
-    {stage === "welcome" && <section className="welcome page-enter"><div className="welcome-copy"><p className="eyebrow">Same moments, better frames</p><button className="primary-button welcome-cta" onClick={() => setStage("setup")}>Start <span><BrandFlower className="welcome-cta-flower" /></span></button><h1>Capture little<br /><em>moments.</em></h1><p className="intro">KixClicks is a playful photobooth for the people you like most. Take a few frames, dress them in blush and wine, and keep the whole thing local.</p><p className="microcopy">No account · photos stay on this device</p></div><div className="sample-stage"><div className="sample-carousel"><div className="sample-track" style={{ transform: `translateX(-${sampleIndex * 100}%)` }}>{sampleFormats.map((format) => <div className={`sample-slide sample-format-${format.id}`} key={format.id}><div className="sample-strip">{Array.from({ length: format.count }).map((_, index) => <div className={`sample-image sample-${(index % 3) + 1}`} key={index}><span>{String(index + 1).padStart(2, "0")}</span></div>)}<p>kixclicks / 2026</p></div><span className="strip-name">{format.name}</span></div>)}</div><div className="carousel-controls"><button aria-label="Previous photo strip" onClick={() => setSampleIndex((sampleIndex + sampleFormats.length - 1) % sampleFormats.length)}>←</button><div className="carousel-dots">{sampleFormats.map((format, index) => <button aria-label={`Show ${format.name} photo strip`} className={sampleIndex === index ? "active" : ""} key={format.id} onClick={() => setSampleIndex(index)} />)}</div><button aria-label="Next photo strip" onClick={() => setSampleIndex((sampleIndex + 1) % sampleFormats.length)}>→</button></div></div><div className="orbit-note note-one">capture<br />little moments</div><div className="orbit-note note-two">✿ 100% local</div></div></section>}
+      {exportPreview && (
+        <div className="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-modal-title" onClick={closeExportPreview}>
+          <div className="export-modal-card" onClick={(event) => event.stopPropagation()}>
+            <p id="export-modal-title" className="export-modal-title">Save to your gallery</p>
+            <p className="export-modal-hint">
+              {isIosSave ? (
+                <>
+                  Tap <strong>Save to Gallery</strong> below. Your iPhone will open the share menu — choose <strong>Save to Photos</strong> or <strong>Add to Photos</strong>. That is how iOS lets websites save into your library.
+                </>
+              ) : (
+                <>
+                  Tap <strong>Save to Gallery</strong> below. Your phone will open a system menu — pick <strong>Photos</strong>, <strong>Gallery</strong>, or <strong>Save to device</strong> and allow access if asked.
+                </>
+              )}
+            </p>
+            <img src={exportPreview.url} alt="Your photo strip" className="export-modal-image" />
+            <div className="export-modal-actions">
+              <button type="button" className="primary-button full" onClick={saveMobileToGallery}>Save to Gallery</button>
+              <button type="button" className="secondary-button full" onClick={closeExportPreview}>Not now</button>
+            </div>
+            <p className="export-modal-alt">
+              {isIosSave
+                ? "Tip: you can also press and hold the image, then tap Save to Photos."
+                : "If no menu appears, try Chrome and tap Save to Gallery again."}
+            </p>
+          </div>
+        </div>
+      )}
 
-    {stage === "setup" && <section className="workspace page-enter"><div className="section-heading"><p className="eyebrow">Before the click</p><h2>Set the mood.</h2><StageTimerBadge seconds={stageSecondsLeft} label="Time left to choose" /><p>Choose a format. You have 1 minute — when the timer ends, we continue with your current picks.</p></div><div className="setup-grid"><div className="control-card"><label className="control-label">01 / Layout</label><div className="layout-options">{layouts.map((item) => <button className={`layout-option ${layout === item.id ? "selected" : ""}`} key={item.id} onClick={() => setLayout(item.id)}><span className={`layout-thumb ${item.shape}`}>{Array.from({ length: Math.min(item.count, 8) }).map((_, i) => <i key={i} />)}</span><strong>{item.name}</strong><small>{item.count} {item.count === 1 ? "photo" : "photos"}</small></button>)}</div></div><div className="control-card setup-side"><label className="control-label">02 / Countdown</label><div className="segmented">{[3, 5, 10].map((value) => <button key={value} className={countdown === value ? "selected" : ""} onClick={() => { setCountdown(value); countdownRef.current = value; }}>{value}s</button>)}</div><label className="control-label spaced">03 / Camera note</label><p className="soft-note">Your browser will ask for camera permission when you begin. Nothing leaves this device.</p><button className="primary-button full cta-with-icon" onClick={startCamera}>Open camera <BtnIcon><CameraIcon /></BtnIcon></button></div></div><button className="text-button" onClick={() => setStage("welcome")}>← back to home page</button></section>}
+      <header className="topbar">
+        <button className="wordmark" onClick={() => setStage("welcome")} aria-label="Return to welcome">
+          <span className="wordmark-lockup">
+            <span className="wordmark-kix">Kix<BrandFlower className="wordmark-flower" /></span>
+            <span className="wordmark-clicks">Clicks</span>
+          </span>
+          <small>PHOTOBOOTH</small>
+        </button>
+        <div className="step-info">
+          <span className="step-label">
+            {stage === "welcome" ? "01 / welcome" : stage === "setup" ? "02 / setup" : stage === "capture" ? "03 / capture" : stage === "result" ? "05 / save" : "04 / edit"}
+          </span>
+          <span className="step-subtitle">created by dino alex</span>
+          {(stage === "setup" || stage === "edit") && stageSecondsLeft !== null && (
+            <span className={`stage-timer-compact${stageSecondsLeft <= 15 ? " is-urgent" : ""}`}>
+              {formatStageClock(stageSecondsLeft)}
+            </span>
+          )}
+        </div>
+      </header>
 
-    {stage === "capture" && <section className="capture-stage page-enter"><div className="capture-top"><div><p className="eyebrow">{selectedLayout.name}</p><h2>Find your light.</h2></div><button className="text-button" onClick={restart} disabled={isCapturing}>restart session</button></div><div className="capture-grid"><div className={`camera-wrap${cameraBusy ? " is-busy" : ""}`} ref={cameraWrapRef}>{cameraError ? <div className="camera-error"><span>◌</span><p>{cameraError}</p><button className="secondary-button" onClick={beginEditing}>Continue to editor</button></div> : <><video ref={videoRef} className="camera-video" style={{ transform: mirrorCamera ? "scaleX(-1)" : "none" }} playsInline muted /><div className={`flash ${flash ? "active" : ""}`} /></>}{!cameraError && captureOverlay === "poses" && <div className="countdown-overlay countdown-overlay--pose-prep" aria-live="polite"><p className="pose-prep-message">Get ready with your poses</p></div>}{!cameraError && typeof captureOverlay === "number" && <div className="countdown-overlay"><span>{captureOverlay}</span><small>get ready</small></div>}{captureOverlay === "complete" && retakeIndex === null && <div className="countdown-overlay countdown-overlay--complete" role="status" aria-live="polite"><p className="capture-complete-title">Capture complete</p><p className="capture-complete-message">Select a photo below to retake, or continue to edit your photo strip.</p></div>}<div className="camera-top-controls"><button className={`option-button ${mirrorCamera ? "active" : ""}`} onClick={() => setMirrorCamera(!mirrorCamera)} aria-pressed={mirrorCamera}>↔ mirror {mirrorCamera ? "on" : "off"}</button><button className="option-button" onClick={toggleFullscreen}>⛶ fullscreen</button></div><div className="camera-overlay-bottom">{!cameraError && <button type="button" className={`shutter camera-shutter${showCameraShutter ? "" : " is-hidden"}`} hidden={!showCameraShutter} tabIndex={showCameraShutter ? 0 : -1} onClick={() => capturePhoto(retakeIndex ?? undefined)} disabled={photos.length >= needed && retakeIndex === null} aria-label={retakeIndex === null ? "Start automatic photo timer" : "Retake selected photo"}><span /></button>}<div className="camera-meta"><span>{photos.length} / {needed} captured</span><span>{isCapturing ? "hold still" : `countdown set to ${countdown}s`}</span></div></div></div><div className="capture-controls"><div className="capture-preview-side"><div className={`capture-strip-preview layout-${layout}`}>{layout === "horizontal" ? <div className="capture-horizontal-photos">{renderCaptureStripSlots()}</div> : renderCaptureStripSlots()}<small>kixclicks / preview</small></div><div className="photo-dots">{Array.from({ length: needed }).map((_, i) => <button type="button" key={i} className={`${i < photos.length ? "filled" : ""} ${retakeIndex === i ? "selected" : ""}`} onClick={() => {
-          if (photos[i] === undefined) return;
-          setCaptureOverlay(null);
-          setRetakeIndex(i);
-        }} disabled={isCapturing || photos[i] === undefined} aria-label={`Retake photo ${i + 1}`}>{photos[i] ? <img src={photos[i]} alt="" /> : <span>{i + 1}</span>}</button>)}</div></div>{captureComplete && <div className="capture-complete-banner" ref={captureCompleteBannerRef} role="status"><strong>Capture complete</strong><p>Select a photo to retake, or edit your photo strip when you&apos;re ready.</p></div>}<p className="capture-controls-hint">{isCapturing ? "capturing your strip" : captureComplete && retakeIndex === null ? "your strip is ready — retake or edit below" : retakeIndex !== null ? "tap the shutter on the camera to retake the selected photo" : `tap the shutter to start — ${countdown}s pose prep, then ${countdown}s countdown`}</p>{(photos.length > 0 || captureComplete) && <button className={`${captureComplete ? "primary-button capture-edit-cta" : "secondary-button"} cta-with-icon`} onClick={beginEditing}>{captureComplete || photos.length >= needed ? "Edit my photo strip" : "Edit what I have"} <BtnIcon><EditIcon /></BtnIcon></button>}</div></div></section>}
+      {stage === "welcome" && (
+        <section className="welcome page-enter">
+          <div className="welcome-copy">
+            <p className="eyebrow">Same moments, better frames</p>
+            <button className="primary-button welcome-cta" onClick={() => setStage("setup")}>
+              Start <span><BrandFlower className="welcome-cta-flower" /></span>
+            </button>
+            <h1>Capture little<br /><em>moments.</em></h1>
+            <p className="intro">KixClicks is a playful photobooth for the people you like most. Take a few frames, dress them in blush and wine, and keep the whole thing local.</p>
+            <p className="microcopy">No account · photos stay on this device</p>
+          </div>
+          <div className="sample-stage">
+            <div className="sample-carousel">
+              <div className="sample-track" style={{ transform: `translateX(-${sampleIndex * 100}%)` }}>
+                {sampleFormats.map((format) => (
+                  <div className={`sample-slide sample-format-${format.id}`} key={format.id}>
+                    <div className="sample-strip">
+                      {Array.from({ length: format.count }).map((_, index) => (
+                        <div className={`sample-image sample-${(index % 3) + 1}`} key={index}>
+                          <span>{String(index + 1).padStart(2, "0")}</span>
+                        </div>
+                      ))}
+                      <p>kixclicks / 2026</p>
+                    </div>
+                    <span className="strip-name">{format.name}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="carousel-controls">
+                <button aria-label="Previous photo strip" onClick={() => setSampleIndex((sampleIndex + sampleFormats.length - 1) % sampleFormats.length)}>←</button>
+                <div className="carousel-dots">
+                  {sampleFormats.map((format, index) => (
+                    <button
+                      aria-label={`Show ${format.name} photo strip`}
+                      className={sampleIndex === index ? "active" : ""}
+                      key={format.id}
+                      onClick={() => setSampleIndex(index)}
+                    />
+                  ))}
+                </div>
+                <button aria-label="Next photo strip" onClick={() => setSampleIndex((sampleIndex + 1) % sampleFormats.length)}>→</button>
+              </div>
+            </div>
+            <div className="orbit-note note-one">capture<br />little moments</div>
+            <div className="orbit-note note-two">✿ 100% local</div>
+          </div>
+        </section>
+      )}
 
-    {stage === "edit" && <section className="editor page-enter"><div className="editor-heading"><div><p className="eyebrow">Your KixClicks strip</p><h2>Make it yours.</h2><StageTimerBadge seconds={stageSecondsLeft} label="Time left to edit" /></div><div className="editor-actions"><button className="secondary-button" onClick={restart}>new session</button></div></div><div className="editor-grid"><div className="preview-column"><div className={`strip-preview layout-${layout}`} style={{ background: selectedTheme.paper, color: selectedTheme.ink, borderColor: selectedTheme.color }}>{Array.from({ length: needed }).map((_, i) => photos[i] ? <img key={i} src={photos[i]} alt={`Captured photo ${i + 1}`} style={{ filter: filterCss[filter] }} /> : <Placeholder key={i} index={i} filter={filter} />)}<div className="preview-footer">
-  {caption.trim() && <span>{caption}</span>}
-  {showDate && <small>{new Date().toLocaleDateString("en-GB").replaceAll("/", ".")}</small>}
-</div>{stickers.map((sticker) => <button className="placed-sticker" style={{ left: `${sticker.x}%`, top: `${sticker.y}%` }} key={sticker.id} onClick={() => setStickers((current) => current.filter((item) => item.id !== sticker.id))}>{sticker.mark}</button>)}</div><p className="preview-hint">Click a sticker on the preview to remove it.</p></div><div className="editor-panel"><div className="tabs">{(["frame", "type"] as const).map((tab) => <button key={tab} className={activeTab === tab ? "active" : ""} onClick={() => setActiveTab(tab)}>{tab}</button>)}</div>{activeTab === "frame" && <div className="panel-content"><label className="control-label">Theme</label><div className="theme-grid">{themes.map((item) => <button className={`theme-swatch ${theme === item.id ? "selected" : ""}`} key={item.id} onClick={() => setTheme(item.id)}><span style={{ background: item.paper, borderColor: item.color }} /><small>{item.name}</small></button>)}</div><label className="control-label spaced">Photo filter</label><div className="filter-row">{(Object.keys(filterCss) as Filter[]).map((item) => <button className={filter === item ? "selected" : ""} key={item} onClick={() => setFilter(item)}>{item}</button>)}</div></div>}{activeTab === "type" && <div className="panel-content"><label className="control-label" htmlFor="caption">Caption (max 26 characters)</label><input id="caption" value={caption} maxLength={26} onChange={(event) => setCaption(event.target.value)} placeholder="a tiny caption" /><div className="toggle-row"><span>Show date stamp</span><button className={`toggle ${showDate ? "on" : ""}`} onClick={() => setShowDate(!showDate)} aria-label="Toggle date stamp"><i /></button></div><label className="control-label spaced">Quick captions</label><div className="quick-captions">
-  {["same moments", "better frames", "kixclicks"].map((text) => (
-    <button key={text} onClick={() => setCaption(text)}>
-      {text}
-    </button>
-  ))}
-</div></div>}<div className="export-area"><button className="primary-button full cta-with-icon" onClick={finishSession}>Download & print <BtnIcon><DownloadIcon /></BtnIcon><BtnIcon><PrintIcon /></BtnIcon></button>{exportError && <p className="soft-note" role="alert">{exportError}</p>}{downloadStatus && <p className="microcopy" role="status">{downloadStatus}</p>}</div></div></div><canvas ref={canvasRef} className="hidden-canvas" /></section>}
+      {stage === "setup" && (
+        <section className="workspace page-enter">
+          <div className="section-heading">
+            <p className="eyebrow">Before the click</p>
+            <h2>Set the mood.</h2>
+            <StageTimerBadge seconds={stageSecondsLeft} label="Time left to choose" />
+            <p>Choose a format. You have 1 minute — when the timer ends, we continue with your current picks.</p>
+          </div>
+          <div className="setup-grid">
+            <div className="control-card">
+              <label className="control-label">01 / Layout</label>
+              <div className="layout-options">
+                {layouts.map((item) => (
+                  <button className={`layout-option ${layout === item.id ? "selected" : ""}`} key={item.id} onClick={() => setLayout(item.id)}>
+                    <span className={`layout-thumb ${item.shape}`}>
+                      {Array.from({ length: Math.min(item.count, 8) }).map((_, i) => <i key={i} />)}
+                    </span>
+                    <strong>{item.name}</strong>
+                    <small>{item.count} {item.count === 1 ? "photo" : "photos"}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="control-card setup-side">
+              <label className="control-label">02 / Countdown</label>
+              <div className="segmented">
+                {[3, 5, 10].map((value) => (
+                  <button key={value} className={countdown === value ? "selected" : ""} onClick={() => { setCountdown(value); countdownRef.current = value; }}>
+                    {value}s
+                  </button>
+                ))}
+              </div>
+              <label className="control-label spaced">03 / Camera note</label>
+              <p className="soft-note">Your browser will ask for camera permission when you begin. Nothing leaves this device.</p>
+              <button className="primary-button full cta-with-icon" onClick={startCamera}>
+                Open camera <BtnIcon><CameraIcon /></BtnIcon>
+              </button>
+            </div>
+          </div>
+          <button className="text-button" onClick={() => setStage("welcome")}>← back to home page</button>
+        </section>
+      )}
 
-    {stage === "result" && <section className="editor result-stage page-enter"><div className="editor-heading"><div><p className="eyebrow">Session complete</p><h2>Save or print.</h2></div><div className="editor-actions"><button className="secondary-button" onClick={restart}>Start New Session</button></div></div><div className="result-grid">{stripPreviewUrl ? <img className="result-strip" src={stripPreviewUrl} alt="Final KixClicks photo strip" /> : <p className="soft-note">{stripBusy ? "Preparing your photo strip…" : "The photo strip is not ready yet."}</p>}<div className="result-panel"><p className="result-help">{isMobileSave ? "Download keeps the finished strip on this phone. On iPhone, choose Save to Photos from the share sheet. Print uses the browser print dialog where the device provides one." : "Download saves the finished strip on this computer. Print opens your browser’s print dialog — websites cannot send jobs to a printer silently."}</p>{exportError && <p className="soft-note" role="alert">{exportError}</p>}{exportError && <button type="button" className="secondary-button full" onClick={finishSession} disabled={stripBusy}>Try again</button>}<div className="result-actions"><button className="primary-button cta-with-icon" onClick={downloadFinishedStrip} disabled={!stripPreviewUrl || stripBusy}><BtnIcon><DownloadIcon /></BtnIcon>{isMobileSave ? "Download / Save to Gallery" : "Download Photo Strip"}</button><button className="secondary-button cta-with-icon" onClick={() => setPrintOpen(true)} disabled={!stripPreviewUrl || stripBusy}><BtnIcon><PrintIcon /></BtnIcon>Print Photo Strip</button>{downloadStatus && <p className="microcopy" role="status">{downloadStatus}</p>}<p className="microcopy">{stripFileName}</p></div></div></div></section>}
-  </main>;
+      {stage === "capture" && (
+        <section className="capture-stage page-enter">
+          <div className="capture-top">
+            <div>
+              <p className="eyebrow">{selectedLayout.name}</p>
+              <h2>Find your light.</h2>
+            </div>
+            <button className="text-button" onClick={restart} disabled={isCapturing}>restart session</button>
+          </div>
+          <div className="capture-grid">
+            <div className={`camera-wrap${cameraBusy ? " is-busy" : ""}`} ref={cameraWrapRef}>
+              {cameraError ? (
+                <div className="camera-error">
+                  <span>◌</span>
+                  <p>{cameraError}</p>
+                  <button className="secondary-button" onClick={beginEditing}>Continue to editor</button>
+                </div>
+              ) : (
+                <>
+                  <video ref={videoRef} className="camera-video" style={{ transform: mirrorCamera ? "scaleX(-1)" : "none" }} playsInline muted />
+                  <div className={`flash ${flash ? "active" : ""}`} />
+                </>
+              )}
+              {!cameraError && captureOverlay === "poses" && (
+                <div className="countdown-overlay countdown-overlay--pose-prep" aria-live="polite">
+                  <p className="pose-prep-message">Get ready with your poses</p>
+                </div>
+              )}
+              {!cameraError && typeof captureOverlay === "number" && (
+                <div className="countdown-overlay">
+                  <span>{captureOverlay}</span>
+                  <small>get ready</small>
+                </div>
+              )}
+              {captureOverlay === "complete" && retakeIndex === null && (
+                <div className="countdown-overlay countdown-overlay--complete" role="status" aria-live="polite">
+                  <p className="capture-complete-title">Capture complete</p>
+                  <p className="capture-complete-message">Select a photo below to retake, or continue to edit your photo strip.</p>
+                </div>
+              )}
+              <div className="camera-top-controls">
+                <button className={`option-button ${mirrorCamera ? "active" : ""}`} onClick={() => setMirrorCamera(!mirrorCamera)} aria-pressed={mirrorCamera}>
+                  ↔ mirror {mirrorCamera ? "on" : "off"}
+                </button>
+                <button className="option-button" onClick={toggleFullscreen}>⛶ fullscreen</button>
+              </div>
+              <div className="camera-overlay-bottom">
+                {!cameraError && (
+                  <button
+                    type="button"
+                    className={`shutter camera-shutter${showCameraShutter ? "" : " is-hidden"}`}
+                    hidden={!showCameraShutter}
+                    tabIndex={showCameraShutter ? 0 : -1}
+                    onClick={() => capturePhoto(retakeIndex ?? undefined)}
+                    disabled={photos.length >= needed && retakeIndex === null}
+                    aria-label={retakeIndex === null ? "Start automatic photo timer" : "Retake selected photo"}
+                  >
+                    <span />
+                  </button>
+                )}
+                <div className="camera-meta">
+                  <span>{photos.length} / {needed} captured</span>
+                  <span>{isCapturing ? "hold still" : `countdown set to ${countdown}s`}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="capture-controls">
+              <div className="capture-preview-side">
+                <div className={`capture-strip-preview layout-${layout}`}>
+                  {layout === "horizontal" ? <div className="capture-horizontal-photos">{renderCaptureStripSlots()}</div> : renderCaptureStripSlots()}
+                  <small>kixclicks / preview</small>
+                </div>
+                <div className="photo-dots">
+                  {Array.from({ length: needed }).map((_, i) => (
+                    <button
+                      type="button"
+                      key={i}
+                      className={`${i < photos.length ? "filled" : ""} ${retakeIndex === i ? "selected" : ""}`}
+                      onClick={() => {
+                        if (photos[i] === undefined) return;
+                        setCaptureOverlay(null);
+                        setRetakeIndex(i);
+                      }}
+                      disabled={isCapturing || photos[i] === undefined}
+                      aria-label={`Retake photo ${i + 1}`}
+                    >
+                      {photos[i] ? <img src={photos[i]} alt="" /> : <span>{i + 1}</span>}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {captureComplete && (
+                <div className="capture-complete-banner" ref={captureCompleteBannerRef} role="status">
+                  <strong>Capture complete</strong>
+                  <p>Select a photo to retake, or edit your photo strip when you&apos;re ready.</p>
+                </div>
+              )}
+              <p className="capture-controls-hint">
+                {isCapturing
+                  ? "capturing your strip"
+                  : captureComplete && retakeIndex === null
+                    ? "your strip is ready — retake or edit below"
+                    : retakeIndex !== null
+                      ? "tap the shutter on the camera to retake the selected photo"
+                      : `tap the shutter to start — ${countdown}s pose prep, then ${countdown}s countdown`}
+              </p>
+              {(photos.length > 0 || captureComplete) && (
+                <button
+                  className={`${captureComplete ? "primary-button capture-edit-cta" : "secondary-button"} cta-with-icon`}
+                  onClick={beginEditing}
+                >
+                  {captureComplete || photos.length >= needed ? "Edit my photo strip" : "Edit what I have"}
+                  <BtnIcon><EditIcon /></BtnIcon>
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {stage === "edit" && (
+        <section className="editor page-enter">
+          <div className="editor-heading">
+            <div>
+              <p className="eyebrow">Your KixClicks strip</p>
+              <h2>Make it yours.</h2>
+              <StageTimerBadge seconds={stageSecondsLeft} label="Time left to edit" />
+            </div>
+            <div className="editor-actions">
+              <button className="secondary-button" onClick={restart}>new session</button>
+            </div>
+          </div>
+          <div className="editor-grid">
+            <div className="preview-column">
+              <div
+                className={`strip-preview layout-${layout}`}
+                style={{
+                  background: selectedTheme.paper,
+                  color: selectedTheme.ink,
+                  borderColor: selectedTheme.color,
+                }}
+              >
+                {Array.from({ length: needed }).map((_, i) =>
+                  photos[i] ? (
+                    <img key={i} src={photos[i]} alt={`Captured photo ${i + 1}`} style={{ filter: filterCss[filter] }} />
+                  ) : (
+                    <Placeholder key={i} index={i} filter={filter} />
+                  )
+                )}
+                <div className="preview-footer">
+                  {caption.trim() && <span>{caption}</span>}
+                </div>
+                {stickers.map((sticker) => (
+                  <button
+                    className="placed-sticker"
+                    style={{ left: `${sticker.x}%`, top: `${sticker.y}%` }}
+                    key={sticker.id}
+                    onClick={() => setStickers((current) => current.filter((item) => item.id !== sticker.id))}
+                  >
+                    {sticker.mark}
+                  </button>
+                ))}
+              </div>
+              <p className="preview-hint">Click a sticker on the preview to remove it.</p>
+            </div>
+
+            <div className="editor-panel">
+              <div className="tabs">
+                {(["frame", "type"] as const).map((tab) => (
+                  <button key={tab} className={activeTab === tab ? "active" : ""} onClick={() => setActiveTab(tab)}>
+                    {tab}
+                  </button>
+                ))}
+              </div>
+
+              {activeTab === "frame" && (
+                <div className="panel-content">
+                  <label className="control-label">Theme</label>
+                  <div className="theme-grid">
+                    {themes.map((item) => (
+                      <button className={`theme-swatch ${theme === item.id ? "selected" : ""}`} key={item.id} onClick={() => setTheme(item.id)}>
+                        <span style={{ background: item.paper, borderColor: item.color }} />
+                        <small>{item.name}</small>
+                      </button>
+                    ))}
+                  </div>
+                  <label className="control-label spaced">Photo filter</label>
+                  <div className="filter-row">
+                    {(Object.keys(filterCss) as Filter[]).map((item) => (
+                      <button className={filter === item ? "selected" : ""} key={item} onClick={() => setFilter(item)}>
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeTab === "type" && (
+                <div className="panel-content">
+                  <label className="control-label" htmlFor="caption">Caption (max 26 characters)</label>
+                  <input
+                    id="caption"
+                    value={caption}
+                    maxLength={26}
+                    onChange={(event) => setCaption(event.target.value)}
+                    placeholder="a tiny caption"
+                  />
+                  <div className="toggle-row">
+                    <span>Show date stamp</span>
+                    <button className={`toggle ${showDate ? "on" : ""}`} onClick={() => setShowDate(!showDate)} aria-label="Toggle date stamp">
+                      <i />
+                    </button>
+                  </div>
+                  <label className="control-label spaced">Quick captions</label>
+                  <div className="quick-captions">
+                    {["same moments", "better frames", "kixclicks"].map((text) => (
+                      <button key={text} onClick={() => setCaption(text)}>
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="export-area">
+                <button className="primary-button full cta-with-icon" onClick={finishSession}>
+                  Download & print <BtnIcon><DownloadIcon /></BtnIcon><BtnIcon><PrintIcon /></BtnIcon>
+                </button>
+                {exportError && <p className="soft-note" role="alert">{exportError}</p>}
+                {downloadStatus && <p className="microcopy" role="status">{downloadStatus}</p>}
+              </div>
+            </div>
+          </div>
+          <canvas ref={canvasRef} className="hidden-canvas" />
+        </section>
+      )}
+
+      {stage === "result" && (
+        <section className="editor result-stage page-enter">
+          <div className="editor-heading">
+            <div>
+              <p className="eyebrow">Session complete</p>
+              <h2>Save or print.</h2>
+            </div>
+            <div className="editor-actions">
+              <button className="secondary-button" onClick={restart}>Start New Session</button>
+            </div>
+          </div>
+          <div className="result-grid">
+            {stripPreviewUrl ? (
+              <img className="result-strip" src={stripPreviewUrl} alt="Final KixClicks photo strip" />
+            ) : (
+              <p className="soft-note">{stripBusy ? "Preparing your photo strip…" : "The photo strip is not ready yet."}</p>
+            )}
+            <div className="result-panel">
+              <p className="result-help">
+                {isMobileSave
+                  ? "Download keeps the finished strip on this phone. On iPhone, choose Save to Photos from the share sheet. Print uses the browser print dialog where the device provides one."
+                  : "Download saves the finished strip on this computer. Print opens your browser’s print dialog — websites cannot send jobs to a printer silently."}
+              </p>
+              {exportError && <p className="soft-note" role="alert">{exportError}</p>}
+              {exportError && (
+                <button type="button" className="secondary-button full" onClick={finishSession} disabled={stripBusy}>
+                  Try again
+                </button>
+              )}
+              <div className="result-actions">
+                <button className="primary-button cta-with-icon" onClick={downloadFinishedStrip} disabled={!stripPreviewUrl || stripBusy}>
+                  <BtnIcon><DownloadIcon /></BtnIcon>
+                  {isMobileSave ? "Download / Save to Gallery" : "Download Photo Strip"}
+                </button>
+                <button className="secondary-button cta-with-icon" onClick={() => setPrintOpen(true)} disabled={!stripPreviewUrl || stripBusy}>
+                  <BtnIcon><PrintIcon /></BtnIcon>
+                  Print Photo Strip
+                </button>
+                {downloadStatus && <p className="microcopy" role="status">{downloadStatus}</p>}
+                <p className="microcopy">{stripFileName}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+    </main>
+  );
 }
