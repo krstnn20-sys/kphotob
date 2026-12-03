@@ -261,28 +261,69 @@ export async function composePhotoStrip(
     context.restore();
   }
 
-  // Draw the actual transparent Kix Clicks logo at the bottom.
-  const maxLogoWidth = width * 0.55;
-  const maxLogoHeight = 120;
+// Draw Kix Clicks logo and automatically crop transparent space.
+const logoCanvas = document.createElement("canvas");
+logoCanvas.width = logo.width;
+logoCanvas.height = logo.height;
 
-  const logoScale = Math.min(
-    maxLogoWidth / logo.width,
-    maxLogoHeight / logo.height,
-  );
+const logoContext = logoCanvas.getContext("2d");
 
-  const logoWidth = logo.width * logoScale;
-  const logoHeight = logo.height * logoScale;
+if (logoContext) {
+  logoContext.drawImage(logo, 0, 0);
 
-  const logoX = (width - logoWidth) / 2;
-  const logoY = height - logoHeight - 20;
+  const pixels = logoContext.getImageData(
+    0,
+    0,
+    logo.width,
+    logo.height,
+  ).data;
 
-  context.drawImage(
-    logo,
-    logoX,
-    logoY,
-    logoWidth,
-    logoHeight,
-  );
+  let minX = logo.width;
+  let minY = logo.height;
+  let maxX = 0;
+  let maxY = 0;
+
+  for (let y = 0; y < logo.height; y++) {
+    for (let x = 0; x < logo.width; x++) {
+      const alpha = pixels[(y * logo.width + x) * 4 + 3];
+
+      if (alpha > 10) {
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
+      }
+    }
+  }
+
+  if (maxX >= minX && maxY >= minY) {
+    const sourceWidth = maxX - minX + 1;
+    const sourceHeight = maxY - minY + 1;
+
+    const maxLogoWidth = width * 0.55;
+    const maxLogoHeight = 120;
+
+    const scale = Math.min(
+      maxLogoWidth / sourceWidth,
+      maxLogoHeight / sourceHeight,
+    );
+
+    const drawWidth = sourceWidth * scale;
+    const drawHeight = sourceHeight * scale;
+
+    context.drawImage(
+      logo,
+      minX,
+      minY,
+      sourceWidth,
+      sourceHeight,
+      (width - drawWidth) / 2,
+      height - drawHeight - 20,
+      drawWidth,
+      drawHeight,
+    );
+  }
+}
 
   // Existing stickers remain supported.
   for (const sticker of input.stickers ?? []) {
