@@ -283,7 +283,11 @@ useEffect(() => {
         setTheme(saved.theme as ThemeId);
         setFilter(saved.filter as Filter);
         setPhotos(saved.photos);
-        setCaption(saved.caption);
+        setCaption(
+  saved.caption?.trim().toLowerCase() === "good vibes only"
+    ? ""
+    : saved.caption ?? ""
+);
         setShowDate(saved.showDate);
         setCountdown(saved.countdown);
         countdownRef.current = saved.countdown;
