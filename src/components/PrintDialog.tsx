@@ -41,11 +41,22 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
 
         const originalBlob = await response.blob();
 
-        const file = new File(
-          [originalBlob],
-          "kixclicks-photo-strip.png",
-          { type: originalBlob.type || "image/png" },
-        );
+      const mimeType = originalBlob.type || "image/png";
+
+const extension =
+  mimeType === "image/jpeg"
+    ? "jpg"
+    : mimeType === "image/webp"
+      ? "webp"
+      : mimeType === "image/png"
+        ? "png"
+        : "png";
+
+const file = new File(
+  [originalBlob],
+  `kixclicks-photo-strip.${extension}`,
+  { type: mimeType },
+);
 
         if (active) {
           setShareFile(file);
