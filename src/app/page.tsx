@@ -699,7 +699,13 @@ useEffect(() => {
   }
 
   return <main className={`app-shell theme-${theme}`}>
-    {printOpen && stripPreviewUrl && <PrintDialog imageUrl={stripPreviewUrl} onClose={() => setPrintOpen(false)} />}
+ {printOpen && stripPreviewUrl && stripBlobRef.current && (
+  <PrintDialog
+    imageUrl={stripPreviewUrl}
+    imageBlob={stripBlobRef.current}
+    onClose={() => setPrintOpen(false)}
+  />
+)}
     {exportPreview && <div className="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-modal-title" onClick={closeExportPreview}><div className="export-modal-card" onClick={(event) => event.stopPropagation()}><p id="export-modal-title" className="export-modal-title">Save to your gallery</p><p className="export-modal-hint">{isIosSave ? <>Tap <strong>Save to Gallery</strong> below. Your iPhone will open the share menu — choose <strong>Save to Photos</strong> or <strong>Add to Photos</strong>. That is how iOS lets websites save into your library.</> : <>Tap <strong>Save to Gallery</strong> below. Your phone will open a system menu — pick <strong>Photos</strong>, <strong>Gallery</strong>, or <strong>Save to device</strong> and allow access if asked.</>}</p><img src={exportPreview.url} alt="Your photo strip" className="export-modal-image" /><div className="export-modal-actions"><button type="button" className="primary-button full" onClick={saveMobileToGallery}>Save to Gallery</button><button type="button" className="secondary-button full" onClick={closeExportPreview}>Not now</button></div><p className="export-modal-alt">{isIosSave ? "Tip: you can also press and hold the image, then tap Save to Photos." : "If no menu appears, try Chrome and tap Save to Gallery again."}</p></div></div>}
     <header className="topbar"><button className="wordmark" onClick={() => setStage("welcome")} aria-label="Return to welcome"><span className="wordmark-lockup"><span className="wordmark-kix">Kix<BrandFlower className="wordmark-flower" /></span><span className="wordmark-clicks">Clicks</span></span><small>PHOTOBOOTH</small></button><div className="step-info"><span className="step-label">{stage === "welcome" ? "01 / welcome" : stage === "setup" ? "02 / setup" : stage === "capture" ? "03 / capture" : stage === "result" ? "05 / save" : "04 / edit"}</span><span className="step-subtitle">created by dino alex</span>{(stage === "setup" || stage === "edit") && stageSecondsLeft !== null && <span className={`stage-timer-compact${stageSecondsLeft <= 15 ? " is-urgent" : ""}`}>{formatStageClock(stageSecondsLeft)}</span>}</div></header>
 
