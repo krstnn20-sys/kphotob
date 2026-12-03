@@ -85,7 +85,7 @@ export async function composePhotoStrip(
         ? 1200
         : 800;
 
-  const pad = 58;
+  const pad = 78;
   const gap = input.layout === "grid" ? 29 : 18;
 
   const isGrid = input.layout === "grid";
@@ -245,22 +245,6 @@ export async function composePhotoStrip(
     context.restore();
   }
 
-  // Keep custom captions, but remove the old default caption.
-  const caption = input.caption.trim();
-
-  if (
-    caption &&
-    caption.toLowerCase() !== "good vibes only"
-  ) {
-    context.save();
-    context.fillStyle = input.theme.ink;
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.font = "18px Georgia";
-    context.fillText(caption, width / 2, height - 137);
-    context.restore();
-  }
-
 // Draw Kix Clicks logo and automatically crop transparent space.
 const logoCanvas = document.createElement("canvas");
 logoCanvas.width = logo.width;
@@ -300,8 +284,8 @@ if (logoContext) {
     const sourceWidth = maxX - minX + 1;
     const sourceHeight = maxY - minY + 1;
 
-    const maxLogoWidth = width * 0.55;
-    const maxLogoHeight = 120;
+    const maxLogoWidth = width * 0.72;
+    const maxLogoHeight = 190;
 
     const scale = Math.min(
       maxLogoWidth / sourceWidth,
