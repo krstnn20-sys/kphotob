@@ -10,10 +10,15 @@ import {
 
 type Props = {
   imageUrl: string;
+  imageBlob: Blob;
   onClose: () => void;
 };
 
-export function PrintDialog({ imageUrl, onClose }: Props) {
+export function PrintDialog({
+  imageUrl,
+  imageBlob,
+  onClose,
+}: Props) {
   const [copiesText, setCopiesText] = useState("1");
   const [shareFile, setShareFile] = useState<File | null>(null);
   const [preparing, setPreparing] = useState(true);
@@ -23,63 +28,39 @@ export function PrintDialog({ imageUrl, onClose }: Props) {
   const leftPageRef = useRef(false);
   const parsed = validatePrintCopies(copiesText);
 
-  // Use the original image without resizing, cropping, or conversion.
+  // Create the shareable File directly from the original Blob.
   useEffect(() => {
-    let active = true;
+    setPreparing(true);
+    setShareFile(null);
+    setMessage("");
 
-    async function prepareImage() {
-      setPreparing(true);
-      setShareFile(null);
-      setMessage("");
+    try {
+      const mimeType = imageBlob.type || "image/png";
 
-      try {
-        const response = await fetch(imageUrl);
+      const extension =
+        mimeType === "image/jpeg"
+          ? "jpg"
+          : mimeType === "image/webp"
+            ? "webp"
+            : "png";
 
-        if (!response.ok) {
-          throw new Error("Photo strip could not be loaded.");
-        }
+      const file = new File(
+        [imageBlob],
+        `kixclicks-photo-strip.${extension}`,
+        { type: mimeType },
+      );
 
-        const originalBlob = await response.blob();
-
-        const mimeType = originalBlob.type || "image/png";
-
-        const extension =
-          mimeType === "image/jpeg"
-            ? "jpg"
-            : mimeType === "image/webp"
-              ? "webp"
-              : "png";
-
-        const file = new File(
-          [originalBlob],
-          `kixclicks-photo-strip.${extension}`,
-          { type: mimeType },
-        );
-
-        if (active) {
-          setShareFile(file);
-        }
-      } catch (error) {
-        if (active) {
-          setMessage(
-            error instanceof Error
-              ? error.message
-              : "Could not prepare photo strip.",
-          );
-        }
-      } finally {
-        if (active) {
-          setPreparing(false);
-        }
-      }
+      setShareFile(file);
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not prepare photo strip.",
+      );
+    } finally {
+      setPreparing(false);
     }
-
-    prepareImage();
-
-    return () => {
-      active = false;
-    };
-  }, [imageUrl]);
+  }, [imageBlob]);
 
   // Preserve return-from-share-sheet behavior.
   useEffect(() => {
